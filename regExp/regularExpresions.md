@@ -1,24 +1,26 @@
 Lista con las expresiones regulares obtenidas(Tener en cuenta que id puede ser palabra reservada, pero eso se verifica después):
     letra = [A-Z a-z]
     digito = [0-9]
-    id = letra(letra|digito)*
+    simbolo = !,·$%&/()=?¿*Ç¨´;:_ç-.¡[]{}¬½~#@|º⅛£⅜⅝⅞™±°˛¯ˇ˘÷˙×...
 
-    { = "{"
-    } = "}"
-    ( = "("
-    ) = ")"
-    = = "="
-    ; = ";"
-    nint = digito +
-    nfloat = digito+ . digito+
-    str = '"' ([^"\] | '\' .)* '"'
-    , = ","
-    [ = "["
-    ] = "]"
-    < = "<"
-    > = ">"
-    + = "+"
-    && = "&&"
-    / = "/"
-    == = "=="
-    % = "%"
+    id = (_|$|letra)(letra|digito|_|$)*
+    { = {
+    } = }
+    ( = (
+    ) = )
+    = = =
+    ; = ;
+    nint = digito+
+    ndouble = digito+.digito+
+    nfloat = digito+.digito+f
+    str = "(letra|digito|simbolo|\(letra|"|\))*"|'(letra|digito|simbolo|\(letra|'|\))*'
+    , = ,
+    [ = [
+    ] = ]
+    < = <
+    > = >
+    + = +
+    && = &&
+    / = /
+    == = ==
+    % = %
