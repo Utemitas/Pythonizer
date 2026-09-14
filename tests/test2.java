@@ -1,11 +1,9 @@
-import java.util.Scanner;
-
 public class test2 {
 
     public static void main(String[] args) {
         int contador = 0;
         int limite = 10;
-        float promedio = 0.0;
+        float promedio = 0.1f;
         String nombre = "Compiladores";
         boolean activo = true;
 
