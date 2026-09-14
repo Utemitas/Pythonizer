@@ -1,0 +1,25 @@
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Cache y builds
+*.egg-info/
+dist/
+build/
+
+# Editor / OS
+.vscode/
+.DS_Store
+
+# Otros comunes
+*.log
+.env
+EOF
