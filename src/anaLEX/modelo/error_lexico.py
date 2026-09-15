@@ -6,4 +6,4 @@ class ErrorLexico:
         self.columna = columna
 
     def __repr__(self):
-        pass
+        return f"ErrorLexico(mensaje={self.mensaje!r}, lexema={self.lexema!r}, linea={self.linea}, columna={self.columna})"

@@ -5,4 +5,7 @@ class Token:
         self.posicion = posicion
         self.linea = linea
         self.columna = columna
- 
+
+    def __repr__(self):
+        return f"Token({self.tipo:<18}, '{self.lexema}', L{self.linea}:C{self.columna})"
+
