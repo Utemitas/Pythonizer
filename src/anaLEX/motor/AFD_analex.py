@@ -51,19 +51,19 @@ class AFDNumeros:
 
     def __init__(self):
         self.estados_aceptacion = {
-            1:  "NINT",     # "0"
-            2:  "NINT",     # 123, 1_000
-            5:  "NINT",     # 0x1F
-            8:  "NINT",     # 0b101
-            10: "NINT",     # 017
-            12: "NDOUBLE",  # "5."
-            13: "NDOUBLE",  # "5.3"
-            17: "NDOUBLE",  # "5e10"
-            24: "NDOUBLE",  # "0x1.8p3"
-            27: "NDOUBLE",  # ".5"
-            29: "NLONG",    # sufijo L
-            30: "NFLOAT",   # sufijo F
-            31: "NDOUBLE",  # sufijo D
+            1:  "nint",     # "0"
+            2:  "nint",     # 123, 1_000
+            5:  "nint",     # 0x1F
+            8:  "nint",     # 0b101
+            10: "nint",     # 017
+            12: "ndouble",  # "5."
+            13: "ndouble",  # "5.3"
+            17: "ndouble",  # "5e10"
+            24: "ndouble",  # "0x1.8p3"
+            27: "ndouble",  # ".5"
+            29: "nlong",    # sufijo L
+            30: "nfloat",   # sufijo F
+            31: "ndouble",  # sufijo D
         }
 
         self.transiciones = {
@@ -415,10 +415,10 @@ class AnaLex:
         if self.tabla_palabras_reservadas.esPalabraReservada(lexema):
             tipo = self.tabla_palabras_reservadas.obtenerToken(lexema) or lexema
         else:
-            tipo = "id"
+            tipo = 'id."' + lexema + '"'
             self._registrar_identificador(lexema, linea_i)
 
-        self.lista_tokens.append(Token(tipo, lexema, inicio, linea_i, columna_i))
+        self.lista_tokens.append(Token(tipo , lexema, inicio, linea_i, columna_i))
 
     # Escaneo con AFD: números
     def _escanear_numero(self):
@@ -439,6 +439,10 @@ class AnaLex:
         if ultimo_aceptado is not None:
             tipo = self.afd_numeros.estados_aceptacion[ultimo_aceptado]
             lexema = self.codigo[inicio:pos_aceptada]
+
+            if tipo in ("nfloat", "ndouble", "nlong", "nint"):
+                tipo = tipo + "." + lexema
+
             self._reposicionar(inicio, pos_aceptada, linea_i, columna_i)
             self.lista_tokens.append(Token(tipo, lexema, inicio, linea_i, columna_i))
         else:
@@ -567,7 +571,7 @@ public class test3{
 
         float e = 3.12f;
         double f = .14e+12;
-
+        #
 
         Scanner input = new Scanner(System.in);
         int num = 0;
@@ -598,6 +602,8 @@ public class test3{
                 c += ++num; 
                 entradaValida = (c > b) && (a != 100);
                 break;
+                ¿¿ 
+
 
             case 2:
                 
@@ -606,7 +612,7 @@ public class test3{
                 break;
 
             case 3:
-                
+                `
                 num_final = (e <= f) ? (float)(f / e) : (float)(f - e);
                 num--;
                 break;
