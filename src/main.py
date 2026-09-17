@@ -8,7 +8,7 @@ from ui.main_window import MainWindow
 
 def main():
     app = QApplication(sys.argv)
-    app.setApplicationName("Java2Py")
+    app.setApplicationName("Pythonizer")
     app.setStyle("Fusion")
 
     # Ventana principal (se crea ya pero no se muestra hasta que termine el splash)

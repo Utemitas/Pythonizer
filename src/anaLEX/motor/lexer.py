@@ -409,7 +409,7 @@ class Lexer:
     # Reporte
     # ------------------------------------------------------------------
 
-    def reporte(self):
+    def printReporte(self):
         print("--- TOKENS ---")
         for t in self.tablaTokens:
             print(t)
@@ -424,6 +424,9 @@ class Lexer:
                 print(e)
         else:
             print("Sin errores.")
+
+    def reporte(self):
+        return self.tablaTokens, self.tablaSimbolos, self.tablaErrores
 
 
 if __name__ == "__main__":
@@ -451,4 +454,4 @@ public class Prueba {
 
     lexer = Lexer()
     lexer.lexerFuente(codigo_fuente)
-    lexer.reporte()
+    lexer.printReporte()

@@ -11,6 +11,7 @@ from ui.editor_widget import CodeEditor
 from ui.settings import AppSettings
 from ui.color_settings_dialog import ColorSettingsDialog
 from ui.credits_window import credits_window
+from anaLEX.motor.lexer import Lexer
 
 
 class MainWindow(QMainWindow):
@@ -140,9 +141,10 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Sin archivo", "Abre un archivo .java primero.")
             return
         QMessageBox.information(self, "Transpile", "Aquí se llamará al Analizador Léxico (pendiente de implementar).")
-        # Se usa el método get_current_source() para obtener el path y el código
-        # Ejemplo:
-        # path, code = self.get_current_source()
+        code = editor.toPlainText()
+        lexer = Lexer()
+        lexer.lexerFuente(code)
+        lexer.printReporte()
 
     # ------------------------------------------------------------------ #
     # tema / colores
