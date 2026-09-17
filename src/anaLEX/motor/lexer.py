@@ -426,7 +426,11 @@ class Lexer:
             print("Sin errores.")
 
     def reporte(self):
-        return self.tablaTokens, self.tablaSimbolos, self.tablaErrores
+        return {
+            "tokens": self.tablaTokens,
+            "simbolos": self.tablaSimbolos,
+            "errores": self.tablaErrores,
+        }
 
 
 if __name__ == "__main__":

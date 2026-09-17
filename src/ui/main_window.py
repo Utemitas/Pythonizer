@@ -12,6 +12,7 @@ from ui.settings import AppSettings
 from ui.color_settings_dialog import ColorSettingsDialog
 from ui.credits_window import credits_window
 from anaLEX.motor.lexer import Lexer
+from ui.show_tables import LexerWindow
 
 
 class MainWindow(QMainWindow):
@@ -140,11 +141,10 @@ class MainWindow(QMainWindow):
         if editor is None:
             QMessageBox.information(self, "Sin archivo", "Abre un archivo .java primero.")
             return
-        QMessageBox.information(self, "Transpile", "Aquí se llamará al Analizador Léxico (pendiente de implementar).")
         code = editor.toPlainText()
         lexer = Lexer()
         lexer.lexerFuente(code)
-        lexer.printReporte()
+        LexerWindow(self, lexer.reporte()).exec()
 
     # ------------------------------------------------------------------ #
     # tema / colores

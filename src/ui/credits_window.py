@@ -15,6 +15,8 @@ class credits_window(QDialog):
             "Pythonizer\n\n"
             "Developed by: \n"
             "- Esteban de Jesús Santiago Torres\n"
+            "- Isaac Herrera Hernández\n"
+            "- Kiran Isaac Hernández Flores\n"
             "- ...\n"
             "\n"
             "Version: 1.0.0\n"
