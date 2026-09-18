@@ -25,6 +25,7 @@ class MainWindow(QMainWindow):
         self._lexer_window: LexerWindow | None = None
         self.settings = AppSettings()
         self.colors = self.settings.get_colors()
+        self.lexer = Lexer()
 
         self._build_ui()
         self._build_menus()
@@ -149,9 +150,9 @@ class MainWindow(QMainWindow):
             return
 
         code = editor.toPlainText()
-        lexer = Lexer()
-        lexer.lexerFuente(code)
-        self._lexer_window = LexerWindow(None, lexer.reporte())
+        self.lexer._reiniciar()
+        self.lexer.lexerFuente(code)
+        self._lexer_window = LexerWindow(None, self.lexer.reporte())
         self._lexer_window.show()
         self._lexer_window.raise_()
         self._lexer_window.activateWindow()
