@@ -1,98 +1,89 @@
-import java.util.Random;
 
-public class test4{
+public class test4 {
+
     public static void main(String[] args) {
-        // Numeros enteros en distintas bases
-        byte a = 100;
-        short b = 500;
-        int c = 999;
-        long d = 987654321L;
-        int hexa = 0x1F4;
-        int octal = 017;
-        int binario = 0b1101_0010;
-        /*
-        Numeros
-        flotantes y
-        double
-         */
-        float e = 2.71f;
-        double f = 1.6e-19;
-        double g = 0x1.8p3;
-            $
 
+        final int decimal = 12345;
+        final int hexadecimal = 0x1A;
+        final int octal = 0755;
+        final int binario = 0b1101;
 
-        Random random = new Random();
-        int intentos = 0;
-        double promedio;
-        boolean terminado = false;
-        while(!terminado){
-            try {
-                System.out.println("Ingresa un valor entre 10 y 20:");
-                intentos = random.nextInt(30);
-                if (intentos >=10 && intentos <=20){
-                    terminado = true;
-                        ¿
+        long grande = 9876543210L;
+        float flotante = 3.1415f;
+        double cientifico1 = 6.02e23;
+        double cientifico2 = 1.5E-4;
 
-                } else{
-                    System.out.println("Error: fuera de rango, reintentando.");
+        char letra = 'A';
+        char salto = '\n';
+        char comilla = '\'';
 
-                }
-            } catch (Exception ex) {
-                // TODO: manejar excepcion
-                System.err.println("Fallo en la generacion");
+        String texto = "Hola \"Java\"";
+        String ruta = "C:\\Users\\Test";
 
-            }
+        int x = 10;
+        int y = 20;
+
+        if (x < y && y != 0) {
+            System.out.println("x es menor que y");
         }
-        switch (intentos) {
+
+        if (x == 10 || y == 10) {
+            System.out.println("Se cumple una condicion");
+        }
+
+        if (!(x > y)) {
+            System.out.println("Negacion logica");
+        }
+
+        x += 5;
+        y -= 2;
+        x *= 2;
+        y /= 3;
+        x %= 4;
+
+        x++;
+        y--;
+
+        int izquierda = x << 2;
+        int derecha = y >> 1;
+        int sinSigno = y >>> 1;
+
+        int bitAnd = x & y;
+        int bitOr = x | y;
+        int bitXor = x ^ y;
+        int complemento = ~x;
+
+        Object objeto = new Object();
+
+        if (objeto instanceof Object) {
+            System.out.println("Es un objeto");
+        }
+
+        int resultado = (x > y) ? x : y;
+
+        switch (resultado) {
             case 10:
-                `
-                promedio = (intentos << 1) % 5 + (a - b);
-                c -= --intentos;
-                terminado = (c < b) || (a == 100);
+                System.out.println("Diez");
                 break;
 
-            case 11:
-
-                int mascaraBits = 0b0110;
-                promedio = (double) ((c | mascaraBits) & (b ^ a) >> 2);
-                break;
-
-            case 12:
-
-                promedio = (e >= f) ? (double)(e * f) : (double)(e + f);
-                intentos++;
-                break;
-
-            case 13:
-                boolean bandera = !(intentos != 13);
-                promedio = (bandera) ? (b / c) - e : 0.0;
-                break;
-
-            case 14:
-                promedio = (double) (d - ~c);
-                c /= ++intentos;
+            case 20:
+                System.out.println("Veinte");
                 break;
 
             default:
-                promedio = 0.0;
+                System.out.println("Otro valor");
                 break;
         }
 
+        try {
+            int division = 100 / x;
+            System.out.println(division);
+        } catch (Exception error) {
+            System.out.println("Error");
+        } finally {
+            System.out.println("Proceso terminado");
+        }
 
-        System.out.println("El promedio final es: " + promedio);
-
-        // Comentario suelto antes de identificadores especiales
-        char $simbolo = 'Z';
-        char _letraUnicode$ = '\u00F1';
-        // 1. Aleman (Grüße)
-        int Grüße = x.nextInt(50) + 1;
-
-        // 2. Japones (こんにちは)
-        int こんにちは = random.nextInt(50) + 1;
-
-        // Cadena con escape y literal mal formado a proposito
-        String mensaje = "Fin del programa\n";
-        char malFormado = 'AB';
-
+        return;
     }
 }
