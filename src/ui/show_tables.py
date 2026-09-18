@@ -344,7 +344,7 @@ class LexerWindow(QDialog):
         self.colors = dict(colors or DEFAULT_COLORS)
 
         # Ventana sin marco, con esquinas redondeadas propias (como en el boceto)
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.resize(640, 480)
         self.setMinimumSize(480, 360)
@@ -417,9 +417,9 @@ class LexerWindow(QDialog):
 
         self.stack = SlidingContainer(workspace)
         self.page_tokens = TablePage(
-            ["Tipo", "Lexema", "Línea", "Columna"], "No se generaron tokens.")
+            ["Token", "Lexema", "Línea", "Columna"], "No se generaron tokens.")
         self.page_simbolos = TablePage(
-            ["Nombre", "Primera línea", "Contador"], "No hay símbolos en la tabla.")
+            ["Nombre", "Primera línea", "No. apariciones"], "No hay símbolos en la tabla.")
         self.page_errores = TablePage(
             ["Mensaje", "Lexema", "Línea", "Columna"], "No se encontraron errores léxicos.")
         for page in (self.page_tokens, self.page_simbolos, self.page_errores):

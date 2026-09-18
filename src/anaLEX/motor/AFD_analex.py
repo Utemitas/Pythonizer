@@ -16,9 +16,6 @@ else:
     from anaLEX.tablas.tabla_palabras_reservadas import TablaPalabrasReservadas
 
 class EspecificacionAFD:
-    LETRAS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$"
-    DIGITOS = "0123456789"
-
     def __init__(self):
         self.estados_aceptacion = {
             1: "IDENTIFICADOR",
@@ -29,8 +26,10 @@ class EspecificacionAFD:
         }
 
     def obtener_tipo_caracter(self, c: str) -> str:
-        if c in self.LETRAS:  return "letra"
-        if c in self.DIGITOS: return "digito"
+        if c.isalpha() or c in "_$":
+            return "letra"
+        if c.isdigit():
+            return "digito"
         return "desconocido"
 
     def categoria_valida(self, estado: int, c: str) -> Optional[str]:

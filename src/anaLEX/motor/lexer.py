@@ -165,7 +165,7 @@ class Lexer:
                 token = self._token_cadena(pos_i, linea_i, columna_i)
             elif c == "'":
                 token = self._token_caracter(pos_i, linea_i, columna_i)
-            elif c in self._afd_id.LETRAS:
+            elif c.isalpha() or c in "_$":
                 token = self._token_identificador(pos_i, linea_i, columna_i)
             elif c in self.OPERADORES_INICIALES:
                 token = self._token_operador(pos_i, linea_i, columna_i)

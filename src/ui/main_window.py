@@ -22,6 +22,7 @@ class MainWindow(QMainWindow):
         self.resize(1300, 850)
 
         self._open_tabs: dict[str, int] = {}  # path -> tab index
+        self._lexer_window: LexerWindow | None = None
         self.settings = AppSettings()
         self.colors = self.settings.get_colors()
 
@@ -141,10 +142,19 @@ class MainWindow(QMainWindow):
         if editor is None:
             QMessageBox.information(self, "Sin archivo", "Abre un archivo .java primero.")
             return
+
+        if self._lexer_window is not None and self._lexer_window.isVisible():
+            self._lexer_window.raise_()
+            self._lexer_window.activateWindow()
+            return
+
         code = editor.toPlainText()
         lexer = Lexer()
         lexer.lexerFuente(code)
-        LexerWindow(self, lexer.reporte()).exec()
+        self._lexer_window = LexerWindow(None, lexer.reporte())
+        self._lexer_window.show()
+        self._lexer_window.raise_()
+        self._lexer_window.activateWindow()
 
     # ------------------------------------------------------------------ #
     # tema / colores

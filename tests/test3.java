@@ -14,6 +14,7 @@ public class test3{
 
         float e = 3.12f;
         double f = .14e+12;
+            #
 
 
         Scanner input = new Scanner(System.in);
@@ -26,7 +27,7 @@ public class test3{
                 num = input.nextInt();
                 if (num >=1 && num <=5){
                     entradaValida = true;
-
+                        `
 
                 } else{
                     System.out.println("Error: El numero debe estar entre 1 y 5.");
@@ -40,7 +41,7 @@ public class test3{
         }
         switch (num) {
             case 1:
-                
+                ¿
                 num_final = (num >> 2) % 4 + (a * b);
                 c += ++num; 
                 entradaValida = (c > b) && (a != 100);
@@ -80,7 +81,11 @@ public class test3{
         // Comentario al azar
         char $c = 'A';
         char _Unicode$ = '\u0041';
+        // 1. Ruso (Привет)
+        int привет = random.nextInt(100) + 1;
 
+        // 2. Chino (你好)
+        int 你好 = random.nextInt(100) + 1;
 
     }
 }
