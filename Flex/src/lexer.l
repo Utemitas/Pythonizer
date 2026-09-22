@@ -280,7 +280,7 @@ int main(int argc, char **argv) {
     tSimb = NULL;
 
     if (yyin != NULL && tiraTokens != NULL && errores != NULL && tablaSimbolos != NULL) {
-        fprintf(tiraTokens, "%-10s%-30s%-30s\n", "No linea", "lexema", "token");
+        fprintf(tiraTokens, "%-10s%-10s%-30s%-30s\n", "No linea", "Columna", "lexema", "token");
         fprintf(errores, "%-10s%-10s%-30s\n", "No linea", "Columna", "Descripcion");
         yylex(); 
 
@@ -298,7 +298,7 @@ int main(int argc, char **argv) {
 }
 
 void escribirTiraTokens(char token[]) {
-    fprintf(tiraTokens, "%-10d%-30s%-30s\n", numLinea, yytext, token);
+    fprintf(tiraTokens, "%-10d%-10d%-30s%-30s\n", numLinea, colInicio, yytext, token);
 }
 
 void escribirError() {
