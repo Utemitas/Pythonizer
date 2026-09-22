@@ -199,6 +199,17 @@ CARACTER                        \'([^\'\\]|\\.)\'
                         escribirTiraTokens(tokenNum);
                     }
 
+{CADENA}            {
+                        char tokenStr[300];
+                        snprintf(tokenStr, sizeof(tokenStr), "%s", yytext);
+                        escribirTiraTokens(tokenStr);
+                    }
+{CARACTER}          {
+                        char tokenChar[300];
+                        snprintf(tokenChar, sizeof(tokenChar), "%s", yytext);
+                        escribirTiraTokens(tokenChar);
+                    }
+
     /*  Aritmeticos */
 "++"                { escribirTiraTokens("++"); }
 "--"                { escribirTiraTokens("--"); }
