@@ -201,12 +201,12 @@ CARACTER                        \'([^\'\\]|\\.)\'
 
 {CADENA}            {
                         char tokenStr[300];
-                        snprintf(tokenStr, sizeof(tokenStr), "%s", yytext);
+                        snprintf(tokenStr, sizeof(tokenStr), "cadena", yytext);
                         escribirTiraTokens(tokenStr);
                     }
 {CARACTER}          {
                         char tokenChar[300];
-                        snprintf(tokenChar, sizeof(tokenChar), "%s", yytext);
+                        snprintf(tokenChar, sizeof(tokenChar), "caracter", yytext);
                         escribirTiraTokens(tokenChar);
                     }
 
