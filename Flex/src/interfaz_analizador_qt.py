@@ -13,6 +13,12 @@ from PyQt6.QtWidgets import (
 
 NOMBRE_LEXYY = "lex.yy.c"
 
+# Carpetas por defecto donde normalmente viven el .l y los archivos de
+# prueba del proyecto. Si existen, los diálogos de "Abrir archivo" se
+# posicionan directamente ahí.
+RUTA_FLEX_POR_DEFECTO = os.path.join(os.path.expanduser("~"),"Compiladores", "Pythonizer", "Flex", "src")
+RUTA_FUENTE_POR_DEFECTO = os.path.join(os.path.expanduser("~"), "Compiladores", "Pythonizer", "Flex", "src","tests")
+
 
 class MargenNumerosLinea(QWidget):
     """Widget del margen que delega su pintado al editor padre.
@@ -295,7 +301,8 @@ class AnalizadorLexicoApp(QMainWindow):
     # ------------------------------------------------------------------
     def abrir_archivo_flex(self):
         ruta, _ = QFileDialog.getOpenFileName(
-            self, "Selecciona el programa fuente de Flex", "",
+            self, "Selecciona el programa fuente de Flex",
+            self._directorio_inicial(RUTA_FLEX_POR_DEFECTO),
             "Archivos Flex (*.l);;Todos los archivos (*)"
         )
         if not ruta:
@@ -360,7 +367,8 @@ class AnalizadorLexicoApp(QMainWindow):
     # ------------------------------------------------------------------
     def abrir_archivo_fuente(self):
         ruta, _ = QFileDialog.getOpenFileName(
-            self, "Selecciona el archivo fuente a analizar", "",
+            self, "Selecciona el archivo fuente a analizar",
+            self._directorio_inicial(RUTA_FUENTE_POR_DEFECTO),
             "Java (*.java);;Todos los archivos (*)"
         )
         if not ruta:
@@ -372,6 +380,21 @@ class AnalizadorLexicoApp(QMainWindow):
         self.texto_fuente.document().setModified(False)
         self.pestanas.setCurrentWidget(self.texto_fuente)
         self.log(f"[OK] Archivo fuente cargado: {ruta}")
+
+    def _directorio_inicial(self, ruta_por_defecto):
+        """Devuelve la carpeta desde la cual debe abrirse un diálogo de
+        'Abrir archivo'. Si la ruta por defecto del proyecto
+        (RUTA_FLEX_POR_DEFECTO / RUTA_FUENTE_POR_DEFECTO) existe, se usa
+        esa. Si no existe, se cae de vuelta a la carpeta del .l o del
+        archivo fuente ya cargado (y si tampoco hay ninguno, se deja
+        que el diálogo use su ubicación por defecto)."""
+        if os.path.isdir(ruta_por_defecto):
+            return ruta_por_defecto
+        if self.ruta_flex:
+            return os.path.dirname(self.ruta_flex)
+        if self.ruta_fuente:
+            return os.path.dirname(self.ruta_fuente)
+        return ""
 
     # ------------------------------------------------------------------
     # 4) Ejecutar analizador léxico
