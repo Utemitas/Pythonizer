@@ -1,11 +1,10 @@
 
 import os
 import re
-import sys
 import subprocess
 
-from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QAction, QFont
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QAction, QFont, QColor
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QPlainTextEdit, QTabWidget, QTableWidget,
@@ -14,14 +13,6 @@ from PyQt6.QtWidgets import (
 )
 
 NOMBRE_LEXYY = "lex.yy.c"
-NOMBRE_L = "lexer.l"          # nombre fijo del analizador léxico de este proyecto
-
-
-def carpeta_del_script():
-    """Carpeta donde vive este archivo .py (o el .exe empaquetado)."""
-    if getattr(sys, "frozen", False):
-        return os.path.dirname(sys.executable)
-    return os.path.dirname(os.path.abspath(__file__))
 
 
 class VentanaResultados(QDialog):
@@ -101,26 +92,25 @@ class VentanaResultados(QDialog):
 class AnalizadorLexicoApp(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Analizador Léxico - Java (Flex)")
-        self.resize(850, 600)
+        self.setWindowTitle("Analizador Léxico en Flex - Compiladores")
+        self.resize(1000, 650)
 
-        self.ruta_flex = None       # se resuelve solo, apuntando a lexer.l
-        self.ruta_fuente = None     # el .java que el usuario elija
-        self.compilado_ok = False
+        self.ruta_flex = None
+        self.ruta_fuente = None
 
         self._construir_menu()
         self._construir_ui()
-
-        # Carga y compila lexer.l en segundo plano, sin que el usuario
-        # tenga que hacer nada.
-        QTimer.singleShot(150, self.preparar_analizador)
 
     # ------------------------------------------------------------------
     # Construcción de la interfaz
     # ------------------------------------------------------------------
     def _construir_menu(self):
         barra = self.menuBar()
+
         menu_archivo = barra.addMenu("Archivo")
+        accion_flex = QAction("Abrir archivo flex (.l)", self)
+        accion_flex.triggered.connect(self.abrir_archivo_flex)
+        menu_archivo.addAction(accion_flex)
 
         accion_fuente = QAction("Abrir archivo fuente a analizar", self)
         accion_fuente.triggered.connect(self.abrir_archivo_fuente)
@@ -131,88 +121,112 @@ class AnalizadorLexicoApp(QMainWindow):
         accion_salir.triggered.connect(self.close)
         menu_archivo.addAction(accion_salir)
 
-        # Opción avanzada, oculta del flujo normal: por si el .l cambia
-        # y se necesita recompilar manualmente.
-        menu_avanzado = barra.addMenu("Avanzado")
-        accion_recompilar = QAction("Recompilar lexer.l", self)
-        accion_recompilar.triggered.connect(lambda: self.preparar_analizador(mostrar_exito=True))
-        menu_avanzado.addAction(accion_recompilar)
+        menu_proceso = barra.addMenu("Proceso")
+        accion_compilar = QAction("Compilar", self)
+        accion_compilar.triggered.connect(self.compilar)
+        menu_proceso.addAction(accion_compilar)
+
+        accion_ejecutar = QAction("Ejecutar analizador léxico", self)
+        accion_ejecutar.triggered.connect(self.ejecutar_analizador)
+        menu_proceso.addAction(accion_ejecutar)
 
     def _construir_ui(self):
         central = QWidget()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
-        layout.setSpacing(12)
 
-        # --- Estado del analizador (arriba, informativo) ---
-        self.etiqueta_estado = QLabel("Preparando analizador léxico...")
-        self.etiqueta_estado.setStyleSheet("color: gray; font-weight: bold;")
-        layout.addWidget(self.etiqueta_estado)
-
-        # --- Botones principales ---
+        # --- Barra de botones ---
         marco_botones = QHBoxLayout()
-        self.boton_fuente = QPushButton("📄 Abrir archivo fuente a analizar")
-        self.boton_fuente.clicked.connect(self.abrir_archivo_fuente)
-        self.boton_ejecutar = QPushButton("▶ Ejecutar analizador léxico")
-        self.boton_ejecutar.clicked.connect(self.ejecutar_analizador)
-        self.boton_ejecutar.setEnabled(False)
+        boton_flex = QPushButton("📂 Abrir archivo flex (.l)")
+        boton_flex.clicked.connect(self.abrir_archivo_flex)
+        boton_compilar = QPushButton("⚙ Compilar")
+        boton_compilar.clicked.connect(self.compilar)
+        boton_fuente = QPushButton("📄 Abrir archivo fuente a analizar")
+        boton_fuente.clicked.connect(self.abrir_archivo_fuente)
+        boton_ejecutar = QPushButton("▶ Ejecutar analizador léxico")
+        boton_ejecutar.clicked.connect(self.ejecutar_analizador)
 
-        marco_botones.addWidget(self.boton_fuente)
-        marco_botones.addWidget(self.boton_ejecutar)
+        for b in (boton_flex, boton_compilar, boton_fuente, boton_ejecutar):
+            marco_botones.addWidget(b)
+
+        self.etiqueta_estado = QLabel("Ningún archivo cargado")
+        self.etiqueta_estado.setStyleSheet("color: gray;")
+        marco_botones.addStretch()
+        marco_botones.addWidget(self.etiqueta_estado)
         layout.addLayout(marco_botones)
 
-        # --- Vista del archivo fuente cargado ---
-        layout.addWidget(QLabel("Archivo fuente a analizar:"))
+        # --- Pestañas con el código fuente ---
         fuente_mono = QFont("Consolas", 10)
         if not fuente_mono.exactMatch():
             fuente_mono = QFont("Courier New", 10)
+
+        self.pestanas = QTabWidget()
+        self.texto_flex = QPlainTextEdit()
+        self.texto_flex.setFont(fuente_mono)
         self.texto_fuente = QPlainTextEdit()
         self.texto_fuente.setFont(fuente_mono)
-        self.texto_fuente.setPlaceholderText("Aquí se mostrará el archivo .java que abras...")
-        layout.addWidget(self.texto_fuente, stretch=3)
+        self.pestanas.addTab(self.texto_flex, "Programa fuente Flex (.l)")
+        self.pestanas.addTab(self.texto_fuente, "Archivo fuente a analizar")
+        layout.addWidget(self.pestanas, stretch=3)
 
         # --- Consola de mensajes ---
-        layout.addWidget(QLabel("Mensajes:"))
+        layout.addWidget(QLabel("Mensajes / Log de compilación"))
         self.consola = QPlainTextEdit()
         self.consola.setReadOnly(True)
         self.consola.setFont(QFont("Consolas", 9))
         self.consola.setStyleSheet("color: #0a5;")
-        self.consola.setMaximumHeight(130)
+        self.consola.setMaximumHeight(150)
         layout.addWidget(self.consola, stretch=1)
 
     def log(self, texto):
         self.consola.appendPlainText(texto)
 
     # ------------------------------------------------------------------
-    # 0) Preparar (cargar + compilar) el lexer.l fijo del proyecto
+    # 1) Abrir archivo flex
     # ------------------------------------------------------------------
-    def preparar_analizador(self, mostrar_exito=False):
-        ruta = os.path.join(carpeta_del_script(), NOMBRE_L)
+    def abrir_archivo_flex(self):
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Selecciona el programa fuente de Flex", "",
+            "Archivos Flex (*.l);;Todos los archivos (*)"
+        )
+        if not ruta:
+            return
+        self.ruta_flex = ruta
+        with open(ruta, "r", encoding="utf-8", errors="replace") as f:
+            contenido = f.read()
+        self.texto_flex.setPlainText(contenido)
+        self.pestanas.setCurrentWidget(self.texto_flex)
+        self.etiqueta_estado.setText(f"Flex: {os.path.basename(ruta)}")
+        self.etiqueta_estado.setStyleSheet("color: black;")
+        self.log(f"[OK] Archivo flex cargado: {ruta}")
 
-        if not os.path.exists(ruta):
-            self.etiqueta_estado.setText(f"⚠ No se encontró '{NOMBRE_L}' en esta carpeta")
-            self.etiqueta_estado.setStyleSheet("color: red; font-weight: bold;")
-            self.log(f"[ERROR] No se encontró '{NOMBRE_L}' junto a la interfaz. "
-                      f"Colócalo en: {carpeta_del_script()}")
+    # ------------------------------------------------------------------
+    # 2) Compilar (flex + gcc)
+    # ------------------------------------------------------------------
+    def compilar(self):
+        if not self.ruta_flex:
+            QMessageBox.warning(self, "Falta archivo", "Primero abre un archivo flex (.l)")
             return
 
-        self.ruta_flex = ruta
-        self.etiqueta_estado.setText("Compilando analizador léxico...")
-        self.etiqueta_estado.setStyleSheet("color: gray; font-weight: bold;")
-        self.log(f"[OK] lexer.l encontrado: {ruta}")
+        directorio = os.path.dirname(self.ruta_flex) or "."
+        nombre_l = os.path.basename(self.ruta_flex)
 
-        directorio = os.path.dirname(ruta)
+        self.log(f"\n--- Compilando {nombre_l} ---")
 
+        # Paso 1: flex archivo.l  ->  genera lex.yy.c
         resultado_flex = subprocess.run(
-            ["flex", os.path.basename(ruta)], cwd=directorio,
+            ["flex", nombre_l], cwd=directorio,
             capture_output=True, text=True
         )
         if resultado_flex.stdout:
             self.log(resultado_flex.stdout)
         if resultado_flex.returncode != 0:
-            self._fallo_compilacion("flex", resultado_flex.stderr)
+            self.log(resultado_flex.stderr)
+            QMessageBox.critical(self, "Error de compilación (flex)",
+                                  resultado_flex.stderr or "Error desconocido al ejecutar flex")
             return
 
+        # Paso 2: gcc -o analizador lex.yy.c
         nombre_exe = "analizador.exe" if os.name == "nt" else "analizador"
         resultado_gcc = subprocess.run(
             ["gcc", "-o", nombre_exe, NOMBRE_LEXYY], cwd=directorio,
@@ -221,35 +235,20 @@ class AnalizadorLexicoApp(QMainWindow):
         if resultado_gcc.stdout:
             self.log(resultado_gcc.stdout)
         if resultado_gcc.returncode != 0:
-            self._fallo_compilacion("gcc", resultado_gcc.stderr)
+            self.log(resultado_gcc.stderr)
+            QMessageBox.critical(self, "Error de compilación (gcc)",
+                                  resultado_gcc.stderr or "Error desconocido al ejecutar gcc")
             return
 
-        self.compilado_ok = True
-        self.etiqueta_estado.setText("✓ Analizador léxico listo — abre un archivo fuente para analizar")
-        self.etiqueta_estado.setStyleSheet("color: green; font-weight: bold;")
-        self.log("[OK] Compilación exitosa. Ya puedes abrir un archivo fuente.")
-        self._actualizar_boton_ejecutar()
-
-        if mostrar_exito:
-            QMessageBox.information(self, "Compilación", "Compilación exitosa")
-
-    def _fallo_compilacion(self, herramienta, mensaje_error):
-        self.compilado_ok = False
-        self.etiqueta_estado.setText(f"⚠ Error al compilar ({herramienta})")
-        self.etiqueta_estado.setStyleSheet("color: red; font-weight: bold;")
-        self.log(mensaje_error)
-        QMessageBox.critical(self, f"Error de compilación ({herramienta})",
-                              mensaje_error or f"Error desconocido al ejecutar {herramienta}")
+        self.log("[OK] Compilación exitosa.")
+        QMessageBox.information(self, "Compilación", "Compilación exitosa")
 
     # ------------------------------------------------------------------
-    # 1) Abrir archivo fuente a analizar
+    # 3) Abrir archivo fuente a analizar
     # ------------------------------------------------------------------
     def abrir_archivo_fuente(self):
-        carpeta_tests = os.path.join(carpeta_del_script(), "tests")
-        carpeta_inicial = carpeta_tests if os.path.isdir(carpeta_tests) else carpeta_del_script()
-
         ruta, _ = QFileDialog.getOpenFileName(
-            self, "Selecciona el archivo fuente a analizar", carpeta_inicial,
+            self, "Selecciona el archivo fuente a analizar", "",
             "Java (*.java);;Todos los archivos (*)"
         )
         if not ruta:
@@ -258,27 +257,27 @@ class AnalizadorLexicoApp(QMainWindow):
         with open(ruta, "r", encoding="utf-8", errors="replace") as f:
             contenido = f.read()
         self.texto_fuente.setPlainText(contenido)
+        self.pestanas.setCurrentWidget(self.texto_fuente)
         self.log(f"[OK] Archivo fuente cargado: {ruta}")
-        self._actualizar_boton_ejecutar()
-
-    def _actualizar_boton_ejecutar(self):
-        self.boton_ejecutar.setEnabled(bool(self.compilado_ok and self.ruta_fuente))
 
     # ------------------------------------------------------------------
-    # 2) Ejecutar analizador léxico
+    # 4) Ejecutar analizador léxico
     # ------------------------------------------------------------------
     def ejecutar_analizador(self):
-        if not self.compilado_ok:
-            QMessageBox.warning(self, "Analizador no listo",
-                                 "El analizador léxico aún no está compilado correctamente.")
+        if not self.ruta_flex:
+            QMessageBox.warning(self, "Falta archivo", "Primero abre y compila un archivo flex (.l)")
             return
         if not self.ruta_fuente:
             QMessageBox.warning(self, "Falta archivo", "Primero abre un archivo fuente a analizar")
             return
 
-        directorio = os.path.dirname(self.ruta_flex)
+        directorio = os.path.dirname(self.ruta_flex) or "."
         nombre_exe = "analizador.exe" if os.name == "nt" else "analizador"
         ruta_exe = os.path.join(directorio, nombre_exe)
+
+        if not os.path.exists(ruta_exe):
+            QMessageBox.warning(self, "Falta compilar", "No se encontró el ejecutable. Compila primero.")
+            return
 
         self.log(f"\n--- Ejecutando análisis léxico sobre {os.path.basename(self.ruta_fuente)} ---")
 

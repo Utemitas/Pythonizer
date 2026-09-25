@@ -1,5 +1,5 @@
 public class test2 {
-
+@.n
     public static void main(String[] args) {
         int contador = 0;
         int limite = 10;
