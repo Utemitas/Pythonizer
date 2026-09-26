@@ -1,10 +1,9 @@
-
 import os
 import re
 import subprocess
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QAction, QFont, QColor
+from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtGui import QAction, QFont, QPainter
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QPlainTextEdit, QTabWidget, QTableWidget,
@@ -13,6 +12,99 @@ from PyQt6.QtWidgets import (
 )
 
 NOMBRE_LEXYY = "lex.yy.c"
+
+
+class MargenNumerosLinea(QWidget):
+    """Widget del margen que delega su pintado al editor padre.
+
+    Es necesario que este sea un widget independiente (y no simplemente
+    dibujado desde el paintEvent del editor) porque Qt solo garantiza
+    que el contenido pintado se muestre correctamente cuando se pinta
+    dentro del paintEvent del propio widget que se está dibujando.
+    """
+
+    def __init__(self, editor):
+        super().__init__(editor)
+        self.editor = editor
+
+    def sizeHint(self):
+        return QSize(self.editor.tamano_margen_sugerido(), 0)
+
+    def paintEvent(self, evento):
+        self.editor.pintar_numeros_linea(evento)
+
+
+class EditorConLineas(QPlainTextEdit):
+    """Editor de texto con un margen que muestra los números de línea."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._margen_lineas = MargenNumerosLinea(self)
+        self._margen_lineas.setStyleSheet(
+            "background-color: #eef2f5; color: #718096;"
+        )
+        self.blockCountChanged.connect(self._actualizar_ancho_margen)
+        self.updateRequest.connect(self._actualizar_margen)
+        self.cursorPositionChanged.connect(self._actualizar_margen_cursor)
+        self._actualizar_ancho_margen(0)
+
+    def tamano_margen_sugerido(self):
+        digitos = len(str(max(1, self.blockCount())))
+        return 12 + self.fontMetrics().horizontalAdvance("9") * digitos
+
+    def _actualizar_ancho_margen(self, _nuevo_conteo):
+        self.setViewportMargins(self.tamano_margen_sugerido(), 0, 0, 0)
+
+    def _actualizar_margen(self, rect, desplazamiento=0):
+        if desplazamiento:
+            self._margen_lineas.scroll(0, desplazamiento)
+        else:
+            self._margen_lineas.update(0, rect.y(), self._margen_lineas.width(), rect.height())
+
+        if rect.contains(self.viewport().rect()):
+            self._actualizar_ancho_margen(0)
+
+    def _actualizar_margen_cursor(self):
+        self._margen_lineas.update()
+
+    def resizeEvent(self, evento):
+        super().resizeEvent(evento)
+        rect = self.contentsRect()
+        self._margen_lineas.setGeometry(
+            rect.left(), rect.top(), self.tamano_margen_sugerido(), rect.height()
+        )
+
+    def pintar_numeros_linea(self, evento):
+        """Dibuja los números de línea. Llamado desde
+        MargenNumerosLinea.paintEvent, que es el paintEvent correcto
+        para que Qt lo componga en pantalla."""
+        painter = QPainter(self._margen_lineas)
+        painter.fillRect(evento.rect(), self._margen_lineas.palette().window())
+
+        bloque = self.firstVisibleBlock()
+        numero = bloque.blockNumber()
+        desplazamiento = self.blockBoundingGeometry(bloque).translated(
+            self.contentOffset()
+        ).top()
+
+        while bloque.isValid() and desplazamiento <= evento.rect().bottom():
+            alto_bloque = self.blockBoundingRect(bloque).height()
+            if bloque.isVisible() and desplazamiento + alto_bloque >= evento.rect().top():
+                color = self.palette().text().color()
+                if bloque == self.textCursor().block():
+                    color = self.palette().highlightedText().color()
+                painter.setPen(color)
+                painter.drawText(
+                    0,
+                    int(desplazamiento),
+                    self._margen_lineas.width() - 6,
+                    int(self.blockBoundingRect(bloque).height()),
+                    Qt.AlignmentFlag.AlignRight,
+                    str(numero + 1),
+                )
+            desplazamiento += alto_bloque
+            bloque = bloque.next()
+            numero += 1
 
 
 class VentanaResultados(QDialog):
@@ -72,8 +164,6 @@ class VentanaResultados(QDialog):
         with open(ruta_archivo, "r", encoding="utf-8", errors="replace") as f:
             lineas = f.readlines()
 
-        # La primera línea siempre es el encabezado (y, para la tabla
-        # de símbolos, hay una línea extra de título antes del encabezado)
         lineas = lineas[1 + saltar_lineas:]
 
         for linea in lineas:
@@ -116,6 +206,11 @@ class AnalizadorLexicoApp(QMainWindow):
         accion_fuente.triggered.connect(self.abrir_archivo_fuente)
         menu_archivo.addAction(accion_fuente)
 
+        accion_guardar = QAction("Guardar cambios", self)
+        accion_guardar.setShortcut("Ctrl+S")
+        accion_guardar.triggered.connect(self.guardar_cambios)
+        menu_archivo.addAction(accion_guardar)
+
         menu_archivo.addSeparator()
         accion_salir = QAction("Salir", self)
         accion_salir.triggered.connect(self.close)
@@ -134,6 +229,20 @@ class AnalizadorLexicoApp(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
+        self.setStyleSheet(
+            """
+            QMainWindow, QWidget { background-color: #f7f9fb; color: #263238; }
+            QMenuBar, QMenu { background-color: #ffffff; color: #263238; }
+            QMenuBar::item:selected, QMenu::item:selected { background-color: #dbeafe; }
+            QPushButton { background-color: #ffffff; border: 1px solid #cbd5e1;
+                          border-radius: 4px; padding: 6px 10px; }
+            QPushButton:hover { background-color: #eaf2ff; }
+            QTabWidget::pane, QPlainTextEdit, QTableWidget { background-color: #ffffff;
+                          border: 1px solid #cbd5e1; }
+            QHeaderView::section { background-color: #e8eef5; color: #263238;
+                          padding: 5px; border: 1px solid #cbd5e1; }
+            """
+        )
 
         # --- Barra de botones ---
         marco_botones = QHBoxLayout()
@@ -161,9 +270,9 @@ class AnalizadorLexicoApp(QMainWindow):
             fuente_mono = QFont("Courier New", 10)
 
         self.pestanas = QTabWidget()
-        self.texto_flex = QPlainTextEdit()
+        self.texto_flex = EditorConLineas()
         self.texto_flex.setFont(fuente_mono)
-        self.texto_fuente = QPlainTextEdit()
+        self.texto_fuente = EditorConLineas()
         self.texto_fuente.setFont(fuente_mono)
         self.pestanas.addTab(self.texto_flex, "Programa fuente Flex (.l)")
         self.pestanas.addTab(self.texto_fuente, "Archivo fuente a analizar")
@@ -174,7 +283,7 @@ class AnalizadorLexicoApp(QMainWindow):
         self.consola = QPlainTextEdit()
         self.consola.setReadOnly(True)
         self.consola.setFont(QFont("Consolas", 9))
-        self.consola.setStyleSheet("color: #0a5;")
+        self.consola.setStyleSheet("background-color: #ffffff; color: #176b3a;")
         self.consola.setMaximumHeight(150)
         layout.addWidget(self.consola, stretch=1)
 
@@ -195,6 +304,7 @@ class AnalizadorLexicoApp(QMainWindow):
         with open(ruta, "r", encoding="utf-8", errors="replace") as f:
             contenido = f.read()
         self.texto_flex.setPlainText(contenido)
+        self.texto_flex.document().setModified(False)
         self.pestanas.setCurrentWidget(self.texto_flex)
         self.etiqueta_estado.setText(f"Flex: {os.path.basename(ruta)}")
         self.etiqueta_estado.setStyleSheet("color: black;")
@@ -204,6 +314,8 @@ class AnalizadorLexicoApp(QMainWindow):
     # 2) Compilar (flex + gcc)
     # ------------------------------------------------------------------
     def compilar(self):
+        if not self.guardar_cambios():
+            return
         if not self.ruta_flex:
             QMessageBox.warning(self, "Falta archivo", "Primero abre un archivo flex (.l)")
             return
@@ -257,6 +369,7 @@ class AnalizadorLexicoApp(QMainWindow):
         with open(ruta, "r", encoding="utf-8", errors="replace") as f:
             contenido = f.read()
         self.texto_fuente.setPlainText(contenido)
+        self.texto_fuente.document().setModified(False)
         self.pestanas.setCurrentWidget(self.texto_fuente)
         self.log(f"[OK] Archivo fuente cargado: {ruta}")
 
@@ -264,6 +377,8 @@ class AnalizadorLexicoApp(QMainWindow):
     # 4) Ejecutar analizador léxico
     # ------------------------------------------------------------------
     def ejecutar_analizador(self):
+        if not self.guardar_cambios():
+            return
         if not self.ruta_flex:
             QMessageBox.warning(self, "Falta archivo", "Primero abre y compila un archivo flex (.l)")
             return
@@ -301,6 +416,24 @@ class AnalizadorLexicoApp(QMainWindow):
 
         ventana = VentanaResultados(ruta_tokens, ruta_simbolos, ruta_errores, parent=self)
         ventana.exec()
+
+    def guardar_cambios(self):
+        """Guarda los editores modificados y devuelve si todo salió bien."""
+        archivos = (
+            (self.ruta_flex, self.texto_flex),
+            (self.ruta_fuente, self.texto_fuente),
+        )
+        try:
+            for ruta, editor in archivos:
+                if ruta and editor.document().isModified():
+                    with open(ruta, "w", encoding="utf-8", newline="") as archivo:
+                        archivo.write(editor.toPlainText())
+                    editor.document().setModified(False)
+                    self.log(f"[OK] Cambios guardados: {ruta}")
+        except OSError as error:
+            QMessageBox.critical(self, "Error al guardar", str(error))
+            return False
+        return True
 
 
 def main():
