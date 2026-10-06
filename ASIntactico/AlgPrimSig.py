@@ -30,3 +30,39 @@ def parsear_gramatica(texto):
         gramatica[no_terminal].append(simbolos)
         
     return simbolo_inicial, gramatica
+
+def no_terminales(gramatica):
+    return set(gramatica.keys())
+
+def terminales(gramatica):
+    simbolos_terminales = set()
+    for producciones in gramatica.values():
+        for produccion in producciones:
+            for simbolo in produccion:
+                if simbolo not in gramatica and simbolo != 'ε':
+                    simbolos_terminales.add(simbolo)
+    return simbolos_terminales
+
+def Primeros(gramatica, estado):
+    primeros = set()
+
+    if estado not in gramatica:
+        if estado in terminales(gramatica) or estado == 'ε':
+            primeros.add(estado)
+            return primeros
+        raise ValueError(f"Estado '{estado}' no encontrado en la gramática.")
+
+    for produccion in gramatica[estado]:
+        for simbolo in produccion:
+            if simbolo == 'ε':
+                primeros.add('ε')
+                break
+            elif simbolo in gramatica:
+                primeros_simbolo = Primeros(gramatica, simbolo)
+                primeros.update(primeros_simbolo - {'ε'})
+                if 'ε' not in primeros_simbolo:
+                    break
+            else:
+                primeros.add(simbolo)
+                break
+    return primeros
