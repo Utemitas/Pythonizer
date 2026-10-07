@@ -90,7 +90,6 @@ class Gramatica:
             self.producciones_por_no_terminal[izquierda].append(produccion)
 
     def _separar_simbolos(self, derecha):
-        """Separa producciones con espacios o con símbolos compactos."""
         texto = derecha.strip()
         if not texto:
             return []

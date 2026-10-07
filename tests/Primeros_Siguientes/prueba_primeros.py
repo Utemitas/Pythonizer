@@ -9,7 +9,7 @@ from src.Analizador_Sintactico.gramatica import Gramatica
 
 
 def main():
-    ruta_gramatica = Path(__file__).with_name('G1.txt')
+    ruta_gramatica = Path(__file__).with_name('G3.txt')
 
     gramatica = Gramatica()
     gramatica.cargar_desde_txt(ruta_gramatica)
@@ -18,7 +18,7 @@ def main():
     tabla = primeros.calcular()
 
     for no_terminal in sorted(tabla):
-        print(f"P({no_terminal}) = {{{', '.join(sorted(tabla[no_terminal]))}}}")
+        print(f"P({no_terminal}) = {{{' '.join(sorted(tabla[no_terminal]))}}}")
 
 
 if __name__ == '__main__':
