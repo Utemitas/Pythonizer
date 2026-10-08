@@ -9,11 +9,12 @@ from PyQt6.QtGui import QAction, QKeySequence, QIcon, QPixmap, QPainter, QPolygo
 
 from ui.explorer_panel import ExplorerPanel
 from ui.editor_widget import CodeEditor
-from ui.settings import AppSettings
+from ui.settings import AppSettings, with_defaults, rgba
 from ui.color_settings_dialog import ColorSettingsDialog
 from ui.credits_window import credits_window
 from anaLEX.motor.lexer import Lexer
 from ui.show_tables import LexerWindow
+from ui.gramatica_window import GramaticaWindow
 from anaSIN.gramatica import Gramatica
 from anaSIN.primeros_siguientes.primeros import Primeros
 from anaSIN.primeros_siguientes.siguientes import Siguientes
@@ -26,7 +27,7 @@ class MainWindow(QMainWindow):
         self.resize(1300, 850)
 
         self._open_tabs: dict[str, int] = {}  # path -> tab index
-        self._results_window: TablesWindow | None = None
+        self._results_window: LexerWindow | GramaticaWindow | None = None
         self.settings = AppSettings()
         self.colors = self.settings.get_colors()
         self.lexer = Lexer()
@@ -109,6 +110,13 @@ class MainWindow(QMainWindow):
         view_menu.addAction(act_colors)
         
         
+        # --- Run ---
+        run_menu = menubar.addMenu("Run")
+        self.act_run = QAction("Transpile / Analyze", self)
+        self.act_run.setShortcut(QKeySequence("F5"))
+        self.act_run.triggered.connect(self._on_run_clicked)
+        run_menu.addAction(self.act_run)
+
         # --- Credits ---
         credits_menu = menubar.addMenu("Credits")
         self.act_credits = QAction("Show credits", self)
@@ -120,7 +128,7 @@ class MainWindow(QMainWindow):
 
     def _build_run_button(self):
         self.run_button = QToolButton()
-        self.run_button.setToolTip("Transpile (Java → Python)")
+        self.run_button.setToolTip("Transpile (Java → Python)  —  F5")
         self.run_button.setIconSize(QSize(16, 16))
         self.run_button.setFixedSize(30, 26)
         self.run_button.setAutoRaise(True)
@@ -148,16 +156,21 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Sin archivo", "Abre un archivo .java o .txt primero.")
             return
 
-        if self._results_window is not None and self._results_window.isVisible():
-            self._results_window.raise_()
-            self._results_window.activateWindow()
-            return
+        # Si ya hay una ventana de resultados abierta, se cierra y se vuelve a
+        # generar con el contenido actual del editor (así F5 siempre "re-corre").
+        if self._results_window is not None:
+            self._results_window.close()
+            self._results_window = None
 
         path = editor.property("file_path") or ""
-        if path.lower().endswith(".txt"):
-            window = self._build_grammar_window(editor.toPlainText())
-        else:
-            window = self._build_lexer_window(editor.toPlainText())
+        try:
+            if path.lower().endswith(".txt"):
+                window = self._build_grammar_window(editor.toPlainText())
+            else:
+                window = self._build_lexer_window(editor.toPlainText())
+        except Exception as e:  # que un error del análisis no tumbe la aplicación
+            QMessageBox.critical(self, "Error al analizar", f"{type(e).__name__}: {e}")
+            return
 
         if window is None:  # hubo error y ya se avisó al usuario
             return
@@ -171,7 +184,7 @@ class MainWindow(QMainWindow):
         self.lexer.lexerFuente(code)
         return LexerWindow(None, self.lexer.reporte())
 
-    def _build_grammar_window(self, text: str) -> GramaticaWindow | None:
+    def _build_grammar_window(self, text: str) -> "GramaticaWindow | None":
         """Carga la gramática del texto del editor (incluye cambios sin guardar)
         y calcula Primeros y Siguientes."""
         # Gramatica solo sabe leer desde un archivo, así que se usa uno temporal.
@@ -190,6 +203,11 @@ class MainWindow(QMainWindow):
             siguientes_res = Siguientes(gramatica, primeros).calcular()
         except (ValueError, OSError) as e:
             QMessageBox.warning(self, "Gramática inválida", str(e))
+            return None
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Error al procesar la gramática", f"{type(e).__name__}: {e}"
+            )
             return None
         finally:
             if tmp_path and os.path.exists(tmp_path):
@@ -210,12 +228,15 @@ class MainWindow(QMainWindow):
     # tema / colores
 
     def apply_theme(self, colors: dict):
+        colors = with_defaults(colors)
         self.colors = colors
         titlebar_bg = colors["titlebar_bg"]
         button_bg = colors["button_bg"]
         sidebar_bg = colors["sidebar_bg"]
         workspace_bg = colors["workspace_bg"]
         text_color = colors["text_color"]
+        selection_bg = colors["selection_bg"]
+        border = rgba(text_color, 0.25)
 
         self.setStyleSheet(f"""
             QMainWindow {{ background-color: {workspace_bg}; }}
@@ -224,7 +245,7 @@ class MainWindow(QMainWindow):
             }}
             QMenuBar::item:selected {{ background-color: {button_bg}; }}
             QMenu {{
-                background-color: {sidebar_bg}; color: {text_color}; border: 1px solid #454545;
+                background-color: {sidebar_bg}; color: {text_color}; border: 1px solid {border};
             }}
             QMenu::item:selected {{ background-color: {button_bg}; }}
             QTabWidget::pane {{ border: none; background-color: {workspace_bg}; }}
@@ -232,6 +253,7 @@ class MainWindow(QMainWindow):
                 background-color: {sidebar_bg}; color: {text_color};
                 padding: 6px 14px; border: none; margin-right: 1px;
             }}
+            QTabBar::tab:hover {{ background-color: {button_bg}; }}
             QTabBar::tab:selected {{
                 background-color: {workspace_bg}; color: {text_color};
                 border-top: 2px solid #007acc;
@@ -244,11 +266,12 @@ class MainWindow(QMainWindow):
             "sidebar_bg": sidebar_bg,
             "button_bg": button_bg,
             "text_color": text_color,
+            "selection_bg": selection_bg,
         })
         for i in range(self.tabs.count()):
             editor = self.tabs.widget(i)
             if isinstance(editor, CodeEditor):
-                editor.apply_colors(workspace_bg, text_color)
+                editor.apply_colors(workspace_bg, text_color, selection_bg)
 
         self.run_button.setStyleSheet(f"""
             QToolButton {{ border: none; border-radius: 4px; margin-right: 4px; }}
@@ -293,7 +316,9 @@ class MainWindow(QMainWindow):
             return
 
         editor = CodeEditor()
-        editor.apply_colors(self.colors["workspace_bg"], self.colors["text_color"])
+        editor.apply_colors(
+            self.colors["workspace_bg"], self.colors["text_color"], self.colors["selection_bg"]
+        )
         if path.lower().endswith(".txt"):
             editor.highlighter.setDocument(None)  # sin resaltado de Java en gramáticas
         try:

@@ -6,6 +6,8 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal, QDir
 from PyQt6.QtGui import QIcon, QFileSystemModel
 
+from ui.settings import DEFAULT_COLORS, rgba
+
 
 class JavaFileSystemModel(QFileSystemModel):
     #Modelo de archivos que solo muestra carpetas y archivos .java / .txt.
@@ -39,7 +41,7 @@ class ExplorerPanel(QWidget):
         header_layout.setContentsMargins(8, 6, 8, 6)
 
         title = QLabel("EXPLORER")
-        title.setStyleSheet("color: #bbbbbb; font-weight: 600; font-size: 11px; letter-spacing: 1px;")
+        title.setStyleSheet("color: #555555; font-weight: 600; font-size: 11px; letter-spacing: 1px;")
         header_layout.addWidget(title)
         header_layout.addStretch()
         layout.addWidget(header)
@@ -82,11 +84,7 @@ class ExplorerPanel(QWidget):
         layout.addWidget(self.tree)
 
         self.title_label = title
-        self.apply_colors({
-            "sidebar_bg": "#252526",
-            "button_bg": "#3a3d41",
-            "text_color": "#cccccc",
-        })
+        self.apply_colors(DEFAULT_COLORS)
 
     # ------------------------------------------------------------------ #
     # helpers
@@ -101,10 +99,11 @@ class ExplorerPanel(QWidget):
         return btn
 
     def apply_colors(self, colors: dict):
-        """colors: sidebar_bg, button_bg, text_color"""
-        sidebar_bg = colors.get("sidebar_bg", "#252526")
-        button_bg = colors.get("button_bg", "#3a3d41")
-        text_color = colors.get("text_color", "#cccccc")
+        """colors: sidebar_bg, button_bg, text_color, selection_bg"""
+        sidebar_bg = colors.get("sidebar_bg", DEFAULT_COLORS["sidebar_bg"])
+        button_bg = colors.get("button_bg", DEFAULT_COLORS["button_bg"])
+        text_color = colors.get("text_color", DEFAULT_COLORS["text_color"])
+        selection_bg = colors.get("selection_bg", DEFAULT_COLORS["selection_bg"])
 
         self.setStyleSheet(f"""
             QWidget {{ background-color: {sidebar_bg}; }}
@@ -113,12 +112,22 @@ class ExplorerPanel(QWidget):
                 color: {text_color};
                 border: none;
                 font-size: 13px;
+                outline: 0;
             }}
-            QTreeView::item:selected {{ background-color: {button_bg}; }}
-            QTreeView::item:hover {{ background-color: {button_bg}; }}
+            QTreeView::item:hover {{ background-color: {button_bg}; color: {text_color}; }}
+            QTreeView::item:selected,
+            QTreeView::item:selected:active,
+            QTreeView::item:selected:!active {{
+                background-color: {selection_bg};
+                color: {text_color};
+            }}
             QToolButton {{ color: {text_color}; border-radius: 4px; font-size: 13px; }}
             QToolButton:hover {{ background-color: {button_bg}; }}
             QLabel {{ background-color: transparent; }}
+            QToolTip {{
+                background-color: {sidebar_bg}; color: {text_color};
+                border: 1px solid {rgba(text_color, 0.3)};
+            }}
         """)
         self.title_label.setStyleSheet(
             f"color: {text_color}; font-weight: 600; font-size: 11px; letter-spacing: 1px; background: transparent;"

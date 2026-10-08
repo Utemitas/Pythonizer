@@ -27,7 +27,7 @@ from PyQt6.QtCore import (
 from anaLEX.modelo.token import Token
 from anaLEX.modelo.simbolos import Simbolos
 from anaLEX.modelo.error_lexico import ErrorLexico
-from ui.settings import AppSettings
+from ui.settings import AppSettings, with_defaults, rgba, tint
 
 
 # --------------------------------------------------------------------------- #
@@ -342,7 +342,7 @@ class LexerWindow(QDialog):
         # Colores: se leen (solo lectura) de la misma configuración que usa la
         # ventana principal (QSettings "Artesanos Digitales" / "Pythonizer").
         # Esta ventana no los guarda ni ofrece cambiarlos.
-        self.colors = dict(colors) if colors else AppSettings().get_colors()
+        self.colors = with_defaults(colors) if colors else AppSettings().get_colors()
 
         # Ventana normal del sistema: marco, barra de título, doble clic en la
         # barra para maximizar, botones de minimizar/maximizar/cerrar y
@@ -462,64 +462,94 @@ class LexerWindow(QDialog):
 
     # -------------------------------------------------------------- colores
     def _apply_colors(self):
-        c = self.colors
-        self.setStyleSheet(f"""
-            LexerWindow {{
-                background-color: {c['workspace_bg']};
-            }}
-            #tabWrap {{
-                background-color: {c['sidebar_bg']};
-            }}
-            #workspace {{
-                background-color: {c['workspace_bg']};
-            }}
-            #footer {{
-                background-color: {c['workspace_bg']};
-            }}
-            QPushButton#tabButton {{
-                background: transparent;
-                border: none;
-                color: {c['text_color']};
-                font-size: 13px;
-                padding: 4px 2px;
-            }}
-            QPushButton#tabButton:checked {{
-                color: {c['text_color']};
-                font-weight: 600;
-            }}
-            #tabUnderline {{
-                background-color: {c['text_color']};
-                border-radius: 1px;
-            }}
-            QPushButton#nextBtn {{
-                background-color: {c['button_bg']};
-                color: {c['text_color']};
-                border: 1px solid rgba(255,255,255,0.15);
-                border-radius: 8px;
-                padding: 0 18px;
-            }}
-            QPushButton#nextBtn:hover {{
-                background-color: rgba(255,255,255,0.10);
-            }}
-            QTableWidget {{
-                background-color: {c['workspace_bg']};
-                color: {c['text_color']};
-                gridline-color: rgba(255,255,255,0.08);
-                border: 1px solid rgba(255,255,255,0.08);
-                border-radius: 6px;
-            }}
-            QHeaderView::section {{
-                background-color: {c['sidebar_bg']};
-                color: {c['text_color']};
-                border: none;
-                padding: 6px;
-            }}
-            QLabel#emptyState {{
-                color: rgba({int(c['text_color'][1:3], 16)}, {int(c['text_color'][3:5], 16)}, {int(c['text_color'][5:7], 16)}, 0.55);
-                font-size: 13px;
-                font-style: italic;
-            }}
-        """)
+        self.setStyleSheet(build_results_stylesheet(self.colors, "LexerWindow"))
+
+
+# --------------------------------------------------------------------------- #
+#  Hoja de estilos compartida
+# --------------------------------------------------------------------------- #
+def build_results_stylesheet(c: dict, root: str) -> str:
+    """Hoja de estilos compartida por las ventanas de resultados
+    (LexerWindow y GramaticaWindow). ``root`` es el nombre de la clase raíz."""
+    text = c['text_color']
+    table_bg = c['table_bg']
+    # filas alternas y cabecera: un tono apenas distinto al fondo de la tabla
+    # (más oscuro si es claro, más claro si es oscuro), así no dependen del sistema.
+    alt_bg = tint(table_bg, 4)
+    header_bg = tint(table_bg, 10)
+    line = rgba(text, 0.15)
+    return f"""
+        {root} {{
+            background-color: {c['workspace_bg']};
+        }}
+        #tabWrap {{
+            background-color: {c['sidebar_bg']};
+        }}
+        #workspace {{
+            background-color: {c['workspace_bg']};
+        }}
+        #footer {{
+            background-color: {c['workspace_bg']};
+        }}
+        QPushButton#tabButton {{
+            background: transparent;
+            border: none;
+            color: {text};
+            font-size: 13px;
+            padding: 4px 2px;
+        }}
+        QPushButton#tabButton:checked {{
+            color: {text};
+            font-weight: 600;
+        }}
+        #tabUnderline {{
+            background-color: {text};
+            border-radius: 1px;
+        }}
+        QPushButton#nextBtn {{
+            background-color: {c['button_bg']};
+            color: {text};
+            border: 1px solid {rgba(text, 0.25)};
+            border-radius: 8px;
+            padding: 0 18px;
+        }}
+        QPushButton#nextBtn:hover {{
+            background-color: {tint(c['button_bg'], 8)};
+        }}
+        QTableWidget {{
+            background-color: {table_bg};
+            alternate-background-color: {alt_bg};
+            color: {text};
+            gridline-color: {line};
+            border: 1px solid {line};
+            border-radius: 6px;
+            outline: 0;
+        }}
+        QTableWidget::item {{
+            color: {text};
+        }}
+        QTableWidget::item:selected,
+        QTableWidget::item:selected:active,
+        QTableWidget::item:selected:!active {{
+            background-color: {c['selection_bg']};
+            color: {text};
+        }}
+        QHeaderView::section {{
+            background-color: {header_bg};
+            color: {text};
+            border: none;
+            padding: 6px;
+        }}
+        QTableCornerButton::section {{
+            background-color: {header_bg};
+            border: none;
+        }}
+        QLabel#emptyState {{
+            color: {rgba(text, 0.6)};
+            font-size: 13px;
+            font-style: italic;
+        }}
+    """
 
 
 # --------------------------------------------------------------------------- #

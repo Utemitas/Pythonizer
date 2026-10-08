@@ -11,6 +11,8 @@ ROWS = [
     ("sidebar_bg", "Barra lateral"),
     ("workspace_bg", "Área de trabajo"),
     ("text_color", "Color de letra"),
+    ("selection_bg", "Selección (archivo, texto, filas)"),
+    ("table_bg", "Tablas (tokens, símbolos, errores)"),
 ]
 
 
