@@ -9,7 +9,7 @@ class TablaPalabrasReservadas:
             "finally", "float", "for", "goto", "if", "implements",
             "import", "instanceof", "int", "interface", "long",
             "native", "new", "out","package", "print","println","private", "protected",
-            "public", "return", "short", "sstatic", "strictfp",
+            "public", "return", "short", "static", "strictfp",
             "String", "super", "switch", "synchronized","System", "this", "throw",
             "throws", "transient", "try", "void", "volatile",
             "while", "var", "yield",
