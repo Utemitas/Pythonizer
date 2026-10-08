@@ -8,10 +8,10 @@ from PyQt6.QtGui import QIcon, QFileSystemModel
 
 
 class JavaFileSystemModel(QFileSystemModel):
-    #Modelo de archivos que solo muestra carpetas y archivos .java.
+    #Modelo de archivos que solo muestra carpetas y archivos .java / .txt.
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setNameFilters(["*.java"])
+        self.setNameFilters(["*.java", "*.txt"])
         self.setNameFilterDisables(False)  # oculta en vez de solo deshabilitar
         self.setFilter(
             QDir.Filter.AllDirs | QDir.Filter.Files
@@ -20,7 +20,7 @@ class JavaFileSystemModel(QFileSystemModel):
 
 
 class ExplorerPanel(QWidget):
-    fileOpened = pyqtSignal(str)          # emitido al doble click en un .java
+    fileOpened = pyqtSignal(str)          # emitido al doble click en un .java o .txt
     rootChanged = pyqtSignal(str)         # emitido al abrir una carpeta nueva
 
     def __init__(self, parent=None):
@@ -151,7 +151,8 @@ class ExplorerPanel(QWidget):
             self.open_folder(path)
 
     def open_file_dialog(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Abrir archivo .java", "", "Java Files (*.java)")
+        path, _ = QFileDialog.getOpenFileName(self, "Abrir archivo", "",
+            "Archivos soportados (*.java *.txt);;Java Files (*.java);;Text Files (*.txt)")
         if path:
             self.open_folder(os.path.dirname(path))
             self.fileOpened.emit(path)
@@ -161,7 +162,7 @@ class ExplorerPanel(QWidget):
 
     def _on_activate(self, index):
         path = self.model.filePath(index)
-        if os.path.isfile(path) and path.endswith(".java"):
+        if os.path.isfile(path) and path.lower().endswith((".java", ".txt")):
             self.fileOpened.emit(path)
 
     def _on_new_file(self):
@@ -171,7 +172,7 @@ class ExplorerPanel(QWidget):
             return
         name, ok = QInputDialog.getText(self, "Nuevo archivo", "Nombre del archivo:", text="NuevoArchivo.java")
         if ok and name:
-            if not name.endswith(".java"):
+            if not name.lower().endswith((".java", ".txt")):
                 name += ".java"
             full_path = os.path.join(base_dir, name)
             if os.path.exists(full_path):

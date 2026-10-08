@@ -1,4 +1,5 @@
 import os
+import tempfile
 from PyQt6.QtWidgets import (
     QMainWindow, QSplitter, QTabWidget, QToolButton,
     QFileDialog, QMessageBox, QDialog
@@ -13,6 +14,9 @@ from ui.color_settings_dialog import ColorSettingsDialog
 from ui.credits_window import credits_window
 from anaLEX.motor.lexer import Lexer
 from ui.show_tables import LexerWindow
+from anaSIN.gramatica import Gramatica
+from anaSIN.primeros_siguientes.primeros import Primeros
+from anaSIN.primeros_siguientes.siguientes import Siguientes
 
 
 class MainWindow(QMainWindow):
@@ -22,7 +26,7 @@ class MainWindow(QMainWindow):
         self.resize(1300, 850)
 
         self._open_tabs: dict[str, int] = {}  # path -> tab index
-        self._lexer_window: LexerWindow | None = None
+        self._results_window: TablesWindow | None = None
         self.settings = AppSettings()
         self.colors = self.settings.get_colors()
         self.lexer = Lexer()
@@ -141,21 +145,66 @@ class MainWindow(QMainWindow):
     def _on_run_clicked(self):
         editor = self._current_editor()
         if editor is None:
-            QMessageBox.information(self, "Sin archivo", "Abre un archivo .java primero.")
+            QMessageBox.information(self, "Sin archivo", "Abre un archivo .java o .txt primero.")
             return
 
-        if self._lexer_window is not None and self._lexer_window.isVisible():
-            self._lexer_window.raise_()
-            self._lexer_window.activateWindow()
+        if self._results_window is not None and self._results_window.isVisible():
+            self._results_window.raise_()
+            self._results_window.activateWindow()
             return
 
-        code = editor.toPlainText()
+        path = editor.property("file_path") or ""
+        if path.lower().endswith(".txt"):
+            window = self._build_grammar_window(editor.toPlainText())
+        else:
+            window = self._build_lexer_window(editor.toPlainText())
+
+        if window is None:  # hubo error y ya se avisó al usuario
+            return
+        self._results_window = window
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def _build_lexer_window(self, code: str) -> LexerWindow:
         self.lexer._reiniciar()
         self.lexer.lexerFuente(code)
-        self._lexer_window = LexerWindow(None, self.lexer.reporte())
-        self._lexer_window.show()
-        self._lexer_window.raise_()
-        self._lexer_window.activateWindow()
+        return LexerWindow(None, self.lexer.reporte())
+
+    def _build_grammar_window(self, text: str) -> GramaticaWindow | None:
+        """Carga la gramática del texto del editor (incluye cambios sin guardar)
+        y calcula Primeros y Siguientes."""
+        # Gramatica solo sabe leer desde un archivo, así que se usa uno temporal.
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w", suffix=".txt", delete=False, encoding="utf-8"
+            ) as tmp:
+                tmp.write(text)
+                tmp_path = tmp.name
+
+            gramatica = Gramatica()
+            gramatica.cargar_desde_txt(tmp_path)
+            primeros = Primeros(gramatica)
+            primeros_res = primeros.calcular()
+            siguientes_res = Siguientes(gramatica, primeros).calcular()
+        except (ValueError, OSError) as e:
+            QMessageBox.warning(self, "Gramática inválida", str(e))
+            return None
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+        # no_terminales es un set (sin orden): se muestran en el orden en que
+        # aparecen como lado izquierdo en el archivo; los que no tengan
+        # producciones van al final.
+        orden = []
+        for prod in gramatica.producciones:
+            if prod.izquierda not in orden:
+                orden.append(prod.izquierda)
+        orden += sorted(gramatica.no_terminales - set(orden))
+
+        return GramaticaWindow(None, primeros_res, siguientes_res, orden)
 
     # ------------------------------------------------------------------ #
     # tema / colores
@@ -235,8 +284,8 @@ class MainWindow(QMainWindow):
     # manejo de pestañas / archivos
 
     def open_file(self, path: str):
-        if not path.endswith(".java"):
-            QMessageBox.warning(self, "Archivo no válido", "Solo se admiten archivos .java")
+        if not path.lower().endswith((".java", ".txt")):
+            QMessageBox.warning(self, "Archivo no válido", "Solo se admiten archivos .java y .txt")
             return
 
         if path in self._open_tabs:
@@ -245,6 +294,8 @@ class MainWindow(QMainWindow):
 
         editor = CodeEditor()
         editor.apply_colors(self.colors["workspace_bg"], self.colors["text_color"])
+        if path.lower().endswith(".txt"):
+            editor.highlighter.setDocument(None)  # sin resaltado de Java en gramáticas
         try:
             with open(path, "r", encoding="utf-8") as f:
                 editor.setPlainText(f.read())
@@ -287,10 +338,12 @@ class MainWindow(QMainWindow):
         editor = self._current_editor()
         if editor is None:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Guardar como", "", "Java Files (*.java)")
+        path, selected = QFileDialog.getSaveFileName(
+            self, "Guardar como", "", "Java Files (*.java);;Text Files (*.txt)"
+        )
         if path:
-            if not path.endswith(".java"):
-                path += ".java"
+            if not path.lower().endswith((".java", ".txt")):
+                path += ".txt" if "*.txt" in selected else ".java"
             with open(path, "w", encoding="utf-8") as f:
                 f.write(editor.toPlainText())
             editor.setProperty("file_path", path)

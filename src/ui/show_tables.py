@@ -23,13 +23,11 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import (
     Qt, QEvent, QPoint, QRect, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup,
 )
-from PyQt6.QtGui import QMouseEvent
 
 from anaLEX.modelo.token import Token
 from anaLEX.modelo.simbolos import Simbolos
 from anaLEX.modelo.error_lexico import ErrorLexico
-from ui.settings import DEFAULT_COLORS
-from ui.color_settings_dialog import ColorSettingsDialog
+from ui.settings import AppSettings
 
 
 # --------------------------------------------------------------------------- #
@@ -341,65 +339,32 @@ class LexerWindow(QDialog):
             simbolos = list(simbolos or [])
             errores = list(errores or [])
 
-        self.colors = dict(colors or DEFAULT_COLORS)
+        # Colores: se leen (solo lectura) de la misma configuración que usa la
+        # ventana principal (QSettings "Artesanos Digitales" / "Pythonizer").
+        # Esta ventana no los guarda ni ofrece cambiarlos.
+        self.colors = dict(colors) if colors else AppSettings().get_colors()
 
-        # Ventana sin marco, con esquinas redondeadas propias (como en el boceto)
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # Ventana normal del sistema: marco, barra de título, doble clic en la
+        # barra para maximizar, botones de minimizar/maximizar/cerrar y
+        # redimensionable por los bordes.
+        self.setWindowTitle("Pythonizer — Lexer")
+        self.setWindowFlags(
+            Qt.WindowType.Window
+            | Qt.WindowType.WindowTitleHint
+            | Qt.WindowType.WindowSystemMenuHint
+            | Qt.WindowType.WindowMinMaxButtonsHint
+            | Qt.WindowType.WindowCloseButtonHint
+        )
+        self.setSizeGripEnabled(True)
         self.resize(640, 480)
         self.setMinimumSize(480, 360)
 
-        self._drag_pos = None
-        self._maximized_normal_geom = None
-
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-
-        self.card = QFrame(self)
-        self.card.setObjectName("card")
-        outer.addWidget(self.card)
-
-        card_layout = QVBoxLayout(self.card)
-        card_layout.setContentsMargins(0, 0, 0, 0)
-        card_layout.setSpacing(0)
-
-        # ---- Barra de título ---------------------------------------------
-        self.titlebar = QFrame(self.card)
-        self.titlebar.setObjectName("titlebar")
-        self.titlebar.setFixedHeight(40)
-        tb_layout = QHBoxLayout(self.titlebar)
-        tb_layout.setContentsMargins(14, 0, 10, 0)
-
-        title = QLabel("lexer")
-        title.setObjectName("titleLabel")
-        tb_layout.addWidget(title)
-        tb_layout.addStretch()
-
-        self.btn_colors = QPushButton("\u25CF")  # icono simple, personalizar colores
-        self.btn_colors.setObjectName("winBtn")
-        self.btn_colors.setFixedSize(28, 28)
-        self.btn_colors.setToolTip("Personalizar colores")
-        self.btn_colors.clicked.connect(self._open_color_dialog)
-        tb_layout.addWidget(self.btn_colors)
-
-        self.btn_min = QPushButton("\u2500")
-        self.btn_max = QPushButton("\u25A1")
-        self.btn_close = QPushButton("\u2715")
-        for b, cb, oname in (
-            (self.btn_min, self.showMinimized, "winBtn"),
-            (self.btn_max, self._toggle_max, "winBtn"),
-            (self.btn_close, self.reject, "winBtnClose"),
-        ):
-            b.setObjectName(oname)
-            b.setFixedSize(28, 28)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.clicked.connect(cb)
-            tb_layout.addWidget(b)
-
-        card_layout.addWidget(self.titlebar)
+        outer.setSpacing(0)
 
         # ---- Barra de pestañas ---------------------------------------------
-        tab_wrap = QFrame(self.card)
+        tab_wrap = QFrame(self)
         tab_wrap.setObjectName("tabWrap")
         tab_wrap.setFixedHeight(48)
         tab_wrap_layout = QVBoxLayout(tab_wrap)
@@ -407,10 +372,10 @@ class LexerWindow(QDialog):
         self.tabbar = TabBar(["Tokens", "Simbolos", "Errores"], tab_wrap)
         self.tabbar.set_on_change(self._go_to_tab)
         tab_wrap_layout.addWidget(self.tabbar)
-        card_layout.addWidget(tab_wrap)
+        outer.addWidget(tab_wrap)
 
         # ---- Área de trabajo (tablas deslizantes) ---------------------------
-        workspace = QFrame(self.card)
+        workspace = QFrame(self)
         workspace.setObjectName("workspace")
         ws_layout = QVBoxLayout(workspace)
         ws_layout.setContentsMargins(20, 16, 20, 16)
@@ -425,10 +390,10 @@ class LexerWindow(QDialog):
         for page in (self.page_tokens, self.page_simbolos, self.page_errores):
             self.stack.add_page(page)
         ws_layout.addWidget(self.stack)
-        card_layout.addWidget(workspace, stretch=1)
+        outer.addWidget(workspace, stretch=1)
 
         # ---- Pie: botón Siguiente -------------------------------------------
-        footer = QFrame(self.card)
+        footer = QFrame(self)
         footer.setObjectName("footer")
         footer.setFixedHeight(60)
         footer_layout = QHBoxLayout(footer)
@@ -441,7 +406,7 @@ class LexerWindow(QDialog):
         self.btn_next.setMinimumWidth(110)
         self.btn_next.clicked.connect(self._on_next_clicked)
         footer_layout.addWidget(self.btn_next)
-        card_layout.addWidget(footer)
+        outer.addWidget(footer)
 
         self.set_data(tokens, simbolos, errores)
         self._apply_colors()
@@ -476,8 +441,10 @@ class LexerWindow(QDialog):
     def eventFilter(self, obj, event):
         # Las tablas capturan las flechas para moverse entre celdas; las
         # interceptamos aquí primero para que sigan cambiando de pestaña.
-        if event.type() == QEvent.Type.KeyPress and event.key() in (
-            Qt.Key.Key_Left, Qt.Key.Key_Right,
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and self.isActiveWindow()
+            and event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right)
         ):
             self._navigate(-1 if event.key() == Qt.Key.Key_Left else 1)
             return True
@@ -494,33 +461,11 @@ class LexerWindow(QDialog):
         super().done(result)
 
     # -------------------------------------------------------------- colores
-    def _open_color_dialog(self):
-        dialog = ColorSettingsDialog(self.colors, self)
-        dialog.colorsPreview.connect(self._on_colors_preview)
-        if dialog.exec():
-            self.colors = dialog.result_colors()
-            self._apply_colors()
-
-    def _on_colors_preview(self, colors: dict):
-        self.colors = dict(colors)
-        self._apply_colors()
-
     def _apply_colors(self):
         c = self.colors
         self.setStyleSheet(f"""
-            #card {{
+            LexerWindow {{
                 background-color: {c['workspace_bg']};
-                border-radius: 14px;
-            }}
-            #titlebar {{
-                background-color: {c['titlebar_bg']};
-                border-top-left-radius: 14px;
-                border-top-right-radius: 14px;
-            }}
-            #titleLabel {{
-                color: {c['text_color']};
-                font-size: 14px;
-                font-weight: 600;
             }}
             #tabWrap {{
                 background-color: {c['sidebar_bg']};
@@ -530,8 +475,6 @@ class LexerWindow(QDialog):
             }}
             #footer {{
                 background-color: {c['workspace_bg']};
-                border-bottom-left-radius: 14px;
-                border-bottom-right-radius: 14px;
             }}
             QPushButton#tabButton {{
                 background: transparent;
@@ -547,18 +490,6 @@ class LexerWindow(QDialog):
             #tabUnderline {{
                 background-color: {c['text_color']};
                 border-radius: 1px;
-            }}
-            QPushButton#winBtn, QPushButton#winBtnClose {{
-                background-color: {c['button_bg']};
-                color: {c['text_color']};
-                border: none;
-                border-radius: 6px;
-            }}
-            QPushButton#winBtn:hover {{
-                background-color: rgba(255,255,255,0.12);
-            }}
-            QPushButton#winBtnClose:hover {{
-                background-color: #e04b4b;
             }}
             QPushButton#nextBtn {{
                 background-color: {c['button_bg']};
@@ -589,28 +520,6 @@ class LexerWindow(QDialog):
                 font-style: italic;
             }}
         """)
-
-    # ------------------------------------------------------- mover/maximizar
-    def _toggle_max(self):
-        if self._maximized_normal_geom is None:
-            self._maximized_normal_geom = self.geometry()
-            self.setGeometry(self.screen().availableGeometry())
-        else:
-            self.setGeometry(self._maximized_normal_geom)
-            self._maximized_normal_geom = None
-
-    def mousePressEvent(self, event: QMouseEvent):
-        if event.button() == Qt.MouseButton.LeftButton and self.titlebar.geometry().contains(event.position().toPoint()):
-            self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            event.accept()
-
-    def mouseMoveEvent(self, event: QMouseEvent):
-        if self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
-            self.move(event.globalPosition().toPoint() - self._drag_pos)
-            event.accept()
-
-    def mouseReleaseEvent(self, event: QMouseEvent):
-        self._drag_pos = None
 
 
 # --------------------------------------------------------------------------- #
