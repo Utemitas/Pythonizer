@@ -7,6 +7,7 @@ class Gramatica:
         self.producciones = []
         self.producciones_por_no_terminal = {}
         self.simbolo_inicial = None
+        self.aumentado = None
 
     def cargar_desde_txt(self, nombre_archivo):
         with open(nombre_archivo, 'r', encoding='utf-8') as archivo:
@@ -29,7 +30,8 @@ class Gramatica:
         self.terminales = set(lineas[1].split())
 
         self.simbolo_inicial = lineas[0].split()[0]
-
+        if lineas[2].split()[0] == self.simbolo_inicial + "'":
+            self.aumentado = lineas[2].split()[0]               #Obtener simbolo G aumentada
         for numero, linea in enumerate(lineas[2:], start=3):
             self.agregar_produccion(linea, numero)
 
