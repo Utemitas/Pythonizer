@@ -1,5 +1,5 @@
-E' E T F
-+ * ( ) id $
+E T F
++ * ( ) id
 E' → E $
 E→E+T
 E→T

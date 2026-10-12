@@ -21,7 +21,7 @@ def formatear_conjunto(elementos):
 def main():
 
     gramatica = Gramatica()
-    gramatica.cargar_desde_txt(Path(__file__).with_name("G2.txt"))  
+    gramatica.cargar_desde_txt(Path(__file__).with_name("G1.txt"))  
     if gramatica.es_aumentada():
         coleccion = ColeccionCanonica(gramatica).construir()
         

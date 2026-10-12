@@ -31,10 +31,18 @@ class Gramatica:
 
         self.simbolo_inicial = lineas[0].split()[0]
 
+
+        separador = '->' if '->' in lineas[2] else '→'
+        izquierda = lineas[2].split(separador, 1)[0].strip()
+
+        if izquierda.endswith("'") and izquierda[:-1] in self.no_terminales:
+            self.no_terminales.add(izquierda)
+            self.terminales.add('$')
+            self.simbolo_inicial = izquierda
+
         for numero, linea in enumerate(lineas[2:], start=3):
             self.agregar_produccion(linea, numero)
 
-        # Simbolo de la gramatica aumentada (None si no lo es)
         self.aumentado = self.simbolo_inicial if self.es_aumentada() else None
 
     def es_aumentada(self):

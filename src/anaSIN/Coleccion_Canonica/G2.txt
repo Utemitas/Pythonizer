@@ -1,5 +1,5 @@
-D' D L T
-id , ; float int $
+D L T
+id , ; float int
 D' → D$
 D → D D
 D → T id L ;
