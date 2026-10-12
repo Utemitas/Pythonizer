@@ -15,12 +15,14 @@ class ColeccionCanonica:
         self.estados.append(estado)
 
     def construir(self):
+        
         self.estados = []
         self.transiciones = {}
         self.estados_aceptacion = []
         self._indices = {}
 
         produccion_inicial = self.gramatica.producciones[0]
+
         estado_inicial = EstadoCanonica(
             [ElementoCanonica(produccion_inicial)],
             self.gramatica,
@@ -28,44 +30,32 @@ class ColeccionCanonica:
 
         self._agregar_estado(estado_inicial)
 
-        hay_cambios = True
+        indice = 0
+        while indice < len(self.estados):
+            estado = self.estados[indice]
 
-        while hay_cambios:
-            hay_cambios = False
-            indice = 0
+            for simbolo in estado.simbolos_siguientes():
+                # Aceptación: [S' -> S • $]  (gramática con $ en la producción)
+                # Con $ no se genera un estado nuevo, solo se marca aceptación.
+                if simbolo == '$':
+                    if indice not in self.estados_aceptacion:
+                        self.estados_aceptacion.append(indice)
+                    continue
 
-            while indice < len(self.estados):
-                estado = self.estados[indice]
+                nuevo_estado = estado.ir_a(simbolo)
 
-                if any(
-                    elemento.esta_punto_final()
-                    and elemento.produccion.izquierda
-                    == self.gramatica.simbolo_inicial
-                    for elemento in estado.elementos
-                ) and indice not in self.estados_aceptacion:
-                    self.estados_aceptacion.append(indice)
+                if nuevo_estado is None:
+                    continue
 
-                for simbolo in estado.simbolos_siguientes():
-                    if simbolo == '$':
-                        if indice not in self.estados_aceptacion:
-                            self.estados_aceptacion.append(indice)
-                        continue
+                if nuevo_estado not in self._indices:
+                    self._agregar_estado(nuevo_estado)
 
-                    nuevo_estado = estado.ir_a(simbolo)
+                self.transiciones[(indice, simbolo)] = self._indices[nuevo_estado]
 
-                    if nuevo_estado is None:
-                        continue
-
-                    if nuevo_estado not in self._indices:
-                        self._agregar_estado(nuevo_estado)
-                        hay_cambios = True
-
-                    self.transiciones[(indice, simbolo)] = self._indices[nuevo_estado]
-
-                indice += 1
+            indice += 1
 
         return self
-
+    
     def mostrar(self):
         for indice, estado in enumerate(self.estados):
             print(f"I{indice}:")

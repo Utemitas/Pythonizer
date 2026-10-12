@@ -30,10 +30,44 @@ class Gramatica:
         self.terminales = set(lineas[1].split())
 
         self.simbolo_inicial = lineas[0].split()[0]
-        if lineas[2].split()[0] == self.simbolo_inicial + "'":
-            self.aumentado = lineas[2].split()[0]               #Obtener simbolo G aumentada
+
         for numero, linea in enumerate(lineas[2:], start=3):
             self.agregar_produccion(linea, numero)
+
+        # Simbolo de la gramatica aumentada (None si no lo es)
+        self.aumentado = self.simbolo_inicial if self.es_aumentada() else None
+
+    def es_aumentada(self):
+
+        if not self.producciones or not self.simbolo_inicial:
+            return False
+
+        inicial = self.simbolo_inicial
+        if not inicial.endswith("'"):
+            return False
+
+        original = inicial[:-1]
+        if original not in self.no_terminales:
+            return False
+
+        primera = self.producciones[0]
+        if primera.izquierda != inicial:
+            return False
+
+        # S' debe tener una sola produccion
+        if len(self.producciones_por_no_terminal.get(inicial, [])) != 1:
+            return False
+
+        # Lado derecho: S $  o  S
+        if primera.derecha not in ([original, '$'], [original]):
+            return False
+
+        # S' no puede aparecer en ningun lado derecho
+        for produccion in self.producciones:
+            if inicial in produccion.derecha:
+                return False
+
+        return True
 
     def agregar_produccion(self, linea, numero):
         separador = '->' if '->' in linea else '→'

@@ -19,29 +19,29 @@ def formatear_conjunto(elementos):
 
 
 def main():
-    archivo = sys.argv[1] if len(sys.argv) > 1 else "G1.txt"
 
     gramatica = Gramatica()
-    gramatica.cargar_desde_txt(Path(__file__).with_name("G1.txt"))  
-
-    coleccion = ColeccionCanonica(gramatica).construir()
-
-    elemento_inicial = ElementoCanonica(gramatica.producciones[0])
-    print(
-        f"cerradura({formatear_conjunto([elemento_inicial])}) "
-        f"I0 = {formatear_conjunto(coleccion.estados[0].elementos)}"
-    )
-    print()
-
-    for (origen, simbolo), destino in coleccion.transiciones.items():
+    gramatica.cargar_desde_txt(Path(__file__).with_name("G2.txt"))  
+    if gramatica.es_aumentada():
+        coleccion = ColeccionCanonica(gramatica).construir()
+        
+        elemento_inicial = ElementoCanonica(gramatica.producciones[0])
         print(
-            f"cerradura(Ir_a(I{origen}, {simbolo})) = "
-            f"{formatear_conjunto(coleccion.estados[destino].elementos)} = I{destino}"
+            f"cerradura({formatear_conjunto([elemento_inicial])}) "
+            f"I0 = {formatear_conjunto(coleccion.estados[0].elementos)}"
         )
+        print()
 
-    for indice in coleccion.estados_aceptacion:
-        print(f"Ir_a(I{indice}, $) = aceptación")
+        for (origen, simbolo), destino in coleccion.transiciones.items():
+            print(
+                f"cerradura(Ir_a(I{origen}, {simbolo})) = "
+                f"{formatear_conjunto(coleccion.estados[destino].elementos)} = I{destino}"
+            )
 
+        for indice in coleccion.estados_aceptacion:
+            print(f"Ir_a(I{indice}, $) = aceptación")
+    else:
+        print("No es una gramatica aumentada")
 
 if __name__ == "__main__":
     main()
