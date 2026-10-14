@@ -15,6 +15,8 @@ from ui.credits_window import credits_window
 from anaLEX.motor.lexer import Lexer
 from ui.show_tables import LexerWindow
 from ui.gramatica_window import GramaticaWindow
+from ui.algorithm_menu import AlgorithmMenu
+from ui.table_window import TableWindow
 from anaSIN.gramatica import Gramatica
 from anaSIN.primeros_siguientes.primeros import Primeros
 from anaSIN.primeros_siguientes.siguientes import Siguientes
@@ -27,7 +29,7 @@ class MainWindow(QMainWindow):
         self.resize(1300, 850)
 
         self._open_tabs: dict[str, int] = {}  # path -> tab index
-        self._results_window: LexerWindow | GramaticaWindow | None = None
+        self._results_window: LexerWindow | GramaticaWindow | TableWindow | None = None
         self.settings = AppSettings()
         self.colors = self.settings.get_colors()
         self.lexer = Lexer()
@@ -184,9 +186,9 @@ class MainWindow(QMainWindow):
         self.lexer.lexerFuente(code)
         return LexerWindow(None, self.lexer.reporte())
 
-    def _build_grammar_window(self, text: str) -> "GramaticaWindow | None":
-        """Carga la gramática del texto del editor (incluye cambios sin guardar)
-        y calcula Primeros y Siguientes."""
+    def _build_grammar_window(self, text: str) -> "QDialog | None":
+        """Carga la gramática del texto del editor (incluye cambios sin guardar),
+        calcula Primeros y Siguientes y deja elegir en un menú cuál mostrar."""
         # Gramatica solo sabe leer desde un archivo, así que se usa uno temporal.
         tmp_path = None
         try:
@@ -222,7 +224,48 @@ class MainWindow(QMainWindow):
                 orden.append(prod.izquierda)
         orden += sorted(gramatica.no_terminales - set(orden))
 
-        return GramaticaWindow(None, primeros_res, siguientes_res, orden)
+        # Menú: ↑/↓ para moverse, Enter o clic para elegir, Esc para cancelar.
+        # Para agregar un algoritmo nuevo (p. ej. la colección canónica) basta
+        # con añadir una entrada aquí.
+        opciones = {
+            "Primeros": lambda: self._tabla_conjuntos(
+                "Primeros", "Primeros", primeros_res, orden),
+            "Siguientes": lambda: self._tabla_conjuntos(
+                "Siguientes", "Siguientes", siguientes_res, orden),
+            "Gramática": lambda: self._tabla_producciones(gramatica),
+        }
+        menu = AlgorithmMenu(self, list(opciones), self.colors)
+        if menu.exec() != QDialog.DialogCode.Accepted or menu.selected is None:
+            return None  # canceló: no es un error, no se muestra nada
+        return opciones[menu.selected]()
+
+    @staticmethod
+    def _formatear_conjunto(simbolos) -> str:
+        """{a, b, ε, $}: ε primero que $ y ambos al final, el resto alfabético."""
+        def clave(s):
+            return (s == "$", s == "ε", s)
+        return "{" + ", ".join(sorted(simbolos, key=clave)) + "}"
+
+    def _tabla_conjuntos(self, titulo, columna, resultado, orden) -> TableWindow:
+        filas = [
+            (nt, self._formatear_conjunto(resultado.get(nt, set())))
+            for nt in orden
+        ]
+        return TableWindow(
+            None, titulo, ["No terminal", columna], filas,
+            colors=self.colors,
+        )
+
+    def _tabla_producciones(self, gramatica) -> TableWindow:
+        filas = [
+            (str(i), str(prod))
+            for i, prod in enumerate(gramatica.producciones, start=1)
+        ]
+        return TableWindow(
+            None, "Gramática", ["No.", "Producción"], filas,
+            vacio="La gramática no tiene producciones.",
+            colors=self.colors,
+        )
 
     # ------------------------------------------------------------------ #
     # tema / colores
