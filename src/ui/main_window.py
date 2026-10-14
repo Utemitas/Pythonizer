@@ -15,8 +15,9 @@ from ui.credits_window import credits_window
 from anaLEX.motor.lexer import Lexer
 from ui.show_tables import LexerWindow
 from ui.gramatica_window import GramaticaWindow
-from ui.algorithm_menu import AlgorithmMenu
-from ui.table_window import TableWindow
+from ui.palette_panel import PalettePanel
+from ui.coleccion_window import ColeccionWindow
+from anaSIN.Coleccion_Canonica.coleccioncanonica import ColeccionCanonica
 from anaSIN.gramatica import Gramatica
 from anaSIN.primeros_siguientes.primeros import Primeros
 from anaSIN.primeros_siguientes.siguientes import Siguientes
@@ -29,12 +30,13 @@ class MainWindow(QMainWindow):
         self.resize(1300, 850)
 
         self._open_tabs: dict[str, int] = {}  # path -> tab index
-        self._results_window: LexerWindow | GramaticaWindow | TableWindow | None = None
+        self._results_window: LexerWindow | GramaticaWindow | None = None
         self.settings = AppSettings()
         self.colors = self.settings.get_colors()
         self.lexer = Lexer()
 
         self._build_ui()
+        self.palette = PalettePanel(self)  # panel flotante para gramáticas (F5 sobre .txt)
         self._build_menus()
         self._build_run_button()
         self.apply_theme(self.colors)
@@ -165,11 +167,13 @@ class MainWindow(QMainWindow):
             self._results_window = None
 
         path = editor.property("file_path") or ""
+        if path.lower().endswith(".txt"):
+            # Las gramáticas no abren ventana: se muestra el panel flotante.
+            self._run_grammar(editor.toPlainText())
+            return
+
         try:
-            if path.lower().endswith(".txt"):
-                window = self._build_grammar_window(editor.toPlainText())
-            else:
-                window = self._build_lexer_window(editor.toPlainText())
+            window = self._build_lexer_window(editor.toPlainText())
         except Exception as e:  # que un error del análisis no tumbe la aplicación
             QMessageBox.critical(self, "Error al analizar", f"{type(e).__name__}: {e}")
             return
@@ -186,10 +190,20 @@ class MainWindow(QMainWindow):
         self.lexer.lexerFuente(code)
         return LexerWindow(None, self.lexer.reporte())
 
-    def _build_grammar_window(self, text: str) -> "QDialog | None":
-        """Carga la gramática del texto del editor (incluye cambios sin guardar),
-        calcula Primeros y Siguientes y deja elegir en un menú cuál mostrar."""
-        # Gramatica solo sabe leer desde un archivo, así que se usa uno temporal.
+    def _run_grammar(self, text: str) -> None:
+        """F5 sobre un .txt: abre el panel flotante para elegir qué mostrar.
+        La gramática se carga del texto del editor (incluye cambios sin guardar)
+        solo cuando se elige una opción.
+
+        Para agregar otro análisis basta con añadir una entrada aquí."""
+        self.palette.open_menu({
+            "Primeros y Siguientes": lambda: self._show_primeros_siguientes(text),
+            "Colección canónica": lambda: self._show_coleccion_canonica(text),
+        })
+
+    def _cargar_gramatica(self, text: str) -> "Gramatica | None":
+        """Gramatica solo sabe leer desde un archivo, así que se usa uno temporal.
+        Si hay error avisa al usuario y devuelve None."""
         tmp_path = None
         try:
             with tempfile.NamedTemporaryFile(
@@ -200,20 +214,40 @@ class MainWindow(QMainWindow):
 
             gramatica = Gramatica()
             gramatica.cargar_desde_txt(tmp_path)
-            primeros = Primeros(gramatica)
-            primeros_res = primeros.calcular()
-            siguientes_res = Siguientes(gramatica, primeros).calcular()
+            return gramatica
         except (ValueError, OSError) as e:
             QMessageBox.warning(self, "Gramática inválida", str(e))
-            return None
         except Exception as e:
             QMessageBox.critical(
                 self, "Error al procesar la gramática", f"{type(e).__name__}: {e}"
             )
-            return None
         finally:
             if tmp_path and os.path.exists(tmp_path):
                 os.remove(tmp_path)
+        return None
+
+    def _mostrar_resultado(self, window) -> None:
+        if self._results_window is not None:
+            self._results_window.close()
+        self._results_window = window
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def _show_primeros_siguientes(self, text: str) -> None:
+        gramatica = self._cargar_gramatica(text)
+        if gramatica is None:
+            return
+        try:
+            primeros = Primeros(gramatica)
+            primeros_res = primeros.calcular()
+            siguientes_res = Siguientes(gramatica, primeros).calcular()
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Error al calcular Primeros y Siguientes",
+                f"{type(e).__name__}: {e}",
+            )
+            return
 
         # no_terminales es un set (sin orden): se muestran en el orden en que
         # aparecen como lado izquierdo en el archivo; los que no tengan
@@ -224,48 +258,34 @@ class MainWindow(QMainWindow):
                 orden.append(prod.izquierda)
         orden += sorted(gramatica.no_terminales - set(orden))
 
-        # Menú: ↑/↓ para moverse, Enter o clic para elegir, Esc para cancelar.
-        # Para agregar un algoritmo nuevo (p. ej. la colección canónica) basta
-        # con añadir una entrada aquí.
-        opciones = {
-            "Primeros": lambda: self._tabla_conjuntos(
-                "Primeros", "Primeros", primeros_res, orden),
-            "Siguientes": lambda: self._tabla_conjuntos(
-                "Siguientes", "Siguientes", siguientes_res, orden),
-            "Gramática": lambda: self._tabla_producciones(gramatica),
-        }
-        menu = AlgorithmMenu(self, list(opciones), self.colors)
-        if menu.exec() != QDialog.DialogCode.Accepted or menu.selected is None:
-            return None  # canceló: no es un error, no se muestra nada
-        return opciones[menu.selected]()
-
-    @staticmethod
-    def _formatear_conjunto(simbolos) -> str:
-        """{a, b, ε, $}: ε primero que $ y ambos al final, el resto alfabético."""
-        def clave(s):
-            return (s == "$", s == "ε", s)
-        return "{" + ", ".join(sorted(simbolos, key=clave)) + "}"
-
-    def _tabla_conjuntos(self, titulo, columna, resultado, orden) -> TableWindow:
-        filas = [
-            (nt, self._formatear_conjunto(resultado.get(nt, set())))
-            for nt in orden
-        ]
-        return TableWindow(
-            None, titulo, ["No terminal", columna], filas,
-            colors=self.colors,
+        self._mostrar_resultado(
+            GramaticaWindow(None, primeros_res, siguientes_res, orden)
         )
 
-    def _tabla_producciones(self, gramatica) -> TableWindow:
-        filas = [
-            (str(i), str(prod))
-            for i, prod in enumerate(gramatica.producciones, start=1)
-        ]
-        return TableWindow(
-            None, "Gramática", ["No.", "Producción"], filas,
-            vacio="La gramática no tiene producciones.",
-            colors=self.colors,
-        )
+    def _show_coleccion_canonica(self, text: str) -> None:
+        gramatica = self._cargar_gramatica(text)
+        if gramatica is None:
+            return
+
+        # La colección canónica parte de la producción aumentada S' -> S $
+        if hasattr(gramatica, "es_aumentada") and not gramatica.es_aumentada():
+            QMessageBox.warning(
+                self, "Gramática no aumentada",
+                "La colección canónica necesita una gramática aumentada: "
+                "la primera producción debe ser de la forma S' → S $.",
+            )
+            return
+
+        try:
+            coleccion = ColeccionCanonica(gramatica).construir()
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Error al construir la colección canónica",
+                f"{type(e).__name__}: {e}",
+            )
+            return
+
+        self._mostrar_resultado(ColeccionWindow(None, coleccion))
 
     # ------------------------------------------------------------------ #
     # tema / colores

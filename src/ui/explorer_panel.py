@@ -1,12 +1,92 @@
 import os
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QToolButton,
-    QTreeView, QInputDialog, QMessageBox, QFileDialog
+    QTreeView, QMessageBox, QFileDialog, QFileIconProvider
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QDir
-from PyQt6.QtGui import QIcon, QFileSystemModel
+from PyQt6.QtCore import Qt, pyqtSignal, QDir, QFileInfo, QRectF, QSize
+from PyQt6.QtGui import (
+    QIcon, QFileSystemModel, QPixmap, QPainter, QPainterPath, QColor
+)
 
 from ui.settings import DEFAULT_COLORS, rgba
+from ui.palette_panel import NamePrompt
+
+
+def _es_claro(color_hex: str) -> bool:
+    """True si el color es claro (luminancia > 50%)."""
+    c = QColor(color_hex)
+    return (0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()) > 127
+
+
+def _icono_carpeta(color: str) -> QIcon:
+    """Carpeta sólida dibujada con QPainter (sin depender del tema del sistema)."""
+    tam = 64
+    pix = QPixmap(tam, tam)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(color))
+    forma = QPainterPath()
+    forma.addRoundedRect(QRectF(4, 20, 56, 38), 6, 6)   # cuerpo
+    forma.addRoundedRect(QRectF(4, 10, 26, 18), 5, 5)   # pestaña
+    p.drawPath(forma.simplified())
+    p.end()
+    return QIcon(pix)
+
+
+def _icono_archivo(color: str) -> QIcon:
+    """Hoja con la esquina doblada, del mismo estilo que la carpeta."""
+    tam = 64
+    pix = QPixmap(tam, tam)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    base = QColor(color)
+
+    hoja = QPainterPath()
+    hoja.moveTo(12, 6)
+    hoja.lineTo(36, 6)
+    hoja.lineTo(52, 22)
+    hoja.lineTo(52, 58)
+    hoja.lineTo(12, 58)
+    hoja.closeSubpath()
+    p.setBrush(base)
+    p.drawPath(hoja)
+
+    # esquina doblada: un tono más suave para que se note el doblez
+    doblez = QPainterPath()
+    doblez.moveTo(36, 6)
+    doblez.lineTo(36, 22)
+    doblez.lineTo(52, 22)
+    doblez.closeSubpath()
+    suave = QColor(base)
+    suave.setAlpha(110)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+    p.drawPath(doblez)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+    p.setBrush(suave)
+    p.drawPath(doblez)
+    p.end()
+    return QIcon(pix)
+
+
+class IconosDelExplorador(QFileIconProvider):
+    """Igual que el proveedor del sistema, pero carpetas y archivos se dibujan
+    en un color propio (negro en temas claros) para que se vean sobre el panel."""
+
+    def __init__(self, color: str = "#000000"):
+        super().__init__()
+        self._carpeta = _icono_carpeta(color)
+        self._archivo = _icono_archivo(color)
+
+    def icon(self, arg):
+        if isinstance(arg, QFileInfo):
+            es_carpeta = arg.isDir()
+        else:
+            es_carpeta = arg == QFileIconProvider.IconType.Folder
+        return self._carpeta if es_carpeta else self._archivo
 
 
 class JavaFileSystemModel(QFileSystemModel):
@@ -52,8 +132,11 @@ class ExplorerPanel(QWidget):
         toolbar_layout.setSpacing(4)
         toolbar_layout.addStretch()
 
-        self.btn_new_file = self._make_button("📄", "Nuevo archivo", self._on_new_file)
-        self.btn_new_folder = self._make_button("📁", "Nueva carpeta", self._on_new_folder)
+        # los iconos de estos dos botones se ponen en apply_colors (siguen al tema)
+        self.btn_new_file = self._make_button("", "Nuevo archivo", self._on_new_file)
+        self.btn_new_folder = self._make_button("", "Nueva carpeta", self._on_new_folder)
+        for b in (self.btn_new_file, self.btn_new_folder):
+            b.setIconSize(QSize(16, 16))
         self.btn_refresh = self._make_button("⟳", "Refrescar explorador", self._on_refresh)
         self.btn_collapse_all = self._make_button("▭", "Colapsar carpetas", self._on_collapse_all)
 
@@ -105,6 +188,15 @@ class ExplorerPanel(QWidget):
         text_color = colors.get("text_color", DEFAULT_COLORS["text_color"])
         selection_bg = colors.get("selection_bg", DEFAULT_COLORS["selection_bg"])
 
+        # Carpetas negras sobre fondo claro; claras si el tema es oscuro.
+        color_carpeta = "#000000" if _es_claro(sidebar_bg) else "#e6e6e6"
+        if color_carpeta != getattr(self, "_color_carpeta", None):
+            self._color_carpeta = color_carpeta
+            self.model.setIconProvider(IconosDelExplorador(color_carpeta))
+            self.btn_new_file.setIcon(_icono_archivo(color_carpeta))
+            self.btn_new_folder.setIcon(_icono_carpeta(color_carpeta))
+            self.tree.viewport().update()
+
         self.setStyleSheet(f"""
             QWidget {{ background-color: {sidebar_bg}; }}
             QTreeView {{
@@ -155,12 +247,12 @@ class ExplorerPanel(QWidget):
         self.rootChanged.emit(path)
 
     def open_folder_dialog(self):
-        path = QFileDialog.getExistingDirectory(self, "Abrir carpeta")
+        path = QFileDialog.getExistingDirectory(self.window(), "Abrir carpeta")
         if path:
             self.open_folder(path)
 
     def open_file_dialog(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Abrir archivo", "",
+        path, _ = QFileDialog.getOpenFileName(self.window(), "Abrir archivo", "",
             "Archivos soportados (*.java *.txt);;Java Files (*.java);;Text Files (*.txt)")
         if path:
             self.open_folder(os.path.dirname(path))
@@ -174,35 +266,59 @@ class ExplorerPanel(QWidget):
         if os.path.isfile(path) and path.lower().endswith((".java", ".txt")):
             self.fileOpened.emit(path)
 
+    def _prompt(self) -> NamePrompt:
+        """Cuadro flotante, hijo de la ventana principal (no del explorador, para
+        no heredar su hoja de estilos)."""
+        host = self.window()
+        if getattr(self, "_name_prompt", None) is None or self._name_prompt.parent() is not host:
+            self._name_prompt = NamePrompt(host)
+        return self._name_prompt
+
     def _on_new_file(self):
         base_dir = self.current_directory()
         if not base_dir:
-            QMessageBox.information(self, "Sin carpeta", "Primero abre una carpeta (File → Open Folder).")
+            QMessageBox.information(self.window(), "Sin carpeta", "Primero abre una carpeta (File → Open Folder).")
             return
-        name, ok = QInputDialog.getText(self, "Nuevo archivo", "Nombre del archivo:", text="NuevoArchivo.java")
-        if ok and name:
-            if not name.lower().endswith((".java", ".txt")):
-                name += ".java"
-            full_path = os.path.join(base_dir, name)
-            if os.path.exists(full_path):
-                QMessageBox.warning(self, "Ya existe", "Ese archivo ya existe.")
-                return
+
+        def normalizar(nombre: str) -> str:
+            return nombre if nombre.lower().endswith((".java", ".txt")) else nombre + ".java"
+
+        def validar(nombre: str):
+            if not nombre:
+                return "Escribe un nombre."
+            if "/" in nombre or "\\" in nombre:
+                return "El nombre no puede contener / ni \\."
+            if os.path.exists(os.path.join(base_dir, normalizar(nombre))):
+                return "Ese archivo ya existe."
+            return None
+
+        def crear(nombre: str):
+            full_path = os.path.join(base_dir, normalizar(nombre))
             with open(full_path, "w", encoding="utf-8") as f:
                 f.write("")
             self.fileOpened.emit(full_path)
 
+        self._prompt().ask("Nuevo archivo", "NuevoArchivo.java", validar, crear)
+
     def _on_new_folder(self):
         base_dir = self.current_directory()
         if not base_dir:
-            QMessageBox.information(self, "Sin carpeta", "Primero abre una carpeta (File → Open Folder).")
+            QMessageBox.information(self.window(), "Sin carpeta", "Primero abre una carpeta (File → Open Folder).")
             return
-        name, ok = QInputDialog.getText(self, "Nueva carpeta", "Nombre de la carpeta:")
-        if ok and name:
-            full_path = os.path.join(base_dir, name)
-            try:
-                os.makedirs(full_path, exist_ok=False)
-            except FileExistsError:
-                QMessageBox.warning(self, "Ya existe", "Esa carpeta ya existe.")
+
+        def validar(nombre: str):
+            if not nombre:
+                return "Escribe un nombre."
+            if "/" in nombre or "\\" in nombre:
+                return "El nombre no puede contener / ni \\."
+            if os.path.exists(os.path.join(base_dir, nombre)):
+                return "Esa carpeta ya existe."
+            return None
+
+        def crear(nombre: str):
+            os.makedirs(os.path.join(base_dir, nombre), exist_ok=False)
+
+        self._prompt().ask("Nueva carpeta", "", validar, crear)
 
     def _on_refresh(self):
         if self._root_path:
