@@ -17,7 +17,9 @@ from ui.show_tables import LexerWindow
 from ui.gramatica_window import GramaticaWindow
 from ui.palette_panel import PalettePanel
 from ui.coleccion_window import ColeccionWindow
+from ui.tabla_analisis_window import TablaAnalisisWindow
 from anaSIN.Coleccion_Canonica.coleccioncanonica import ColeccionCanonica
+from anaSIN.Tabla_Analisis.tabla_analisis import TablaAnalisis
 from anaSIN.gramatica import Gramatica
 from anaSIN.primeros_siguientes.primeros import Primeros
 from anaSIN.primeros_siguientes.siguientes import Siguientes
@@ -199,6 +201,7 @@ class MainWindow(QMainWindow):
         self.palette.open_menu({
             "Primeros y Siguientes": lambda: self._show_primeros_siguientes(text),
             "Colección canónica": lambda: self._show_coleccion_canonica(text),
+            "Tabla de análisis sintáctico": lambda: self._show_tabla_analisis(text),
         })
 
     def _cargar_gramatica(self, text: str) -> "Gramatica | None":
@@ -286,6 +289,35 @@ class MainWindow(QMainWindow):
             return
 
         self._mostrar_resultado(ColeccionWindow(None, coleccion))
+
+    def _show_tabla_analisis(self, text: str) -> None:
+        gramatica = self._cargar_gramatica(text)
+        if gramatica is None:
+            return
+
+        if not gramatica.es_aumentada():
+            QMessageBox.warning(
+                self, "Gramática no aumentada",
+                "La tabla de análisis necesita una gramática aumentada: "
+                "la primera producción debe ser de la forma S' → S $.",
+            )
+            return
+
+        try:
+            primeros = Primeros(gramatica)
+            primeros.calcular()
+            siguientes = Siguientes(gramatica, primeros)
+            siguientes.calcular()
+            coleccion = ColeccionCanonica(gramatica).construir()
+            tabla = TablaAnalisis(gramatica, coleccion, siguientes).construir()
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Error al construir la tabla de análisis",
+                f"{type(e).__name__}: {e}",
+            )
+            return
+
+        self._mostrar_resultado(TablaAnalisisWindow(None, tabla))
 
     # ------------------------------------------------------------------ #
     # tema / colores
