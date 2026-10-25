@@ -268,7 +268,7 @@ class TablePage(QWidget):
 def _fill_tokens(page: TablePage, tokens: List[Token]):
     page.table.setRowCount(len(tokens))
     for row, tok in enumerate(tokens):
-        page.table.setItem(row, 0, QTableWidgetItem(tok.tipo))
+        page.table.setItem(row, 0, QTableWidgetItem(tok.tipo_lexema))
         page.table.setItem(row, 1, QTableWidgetItem(tok.lexema))
         page.table.setItem(row, 2, QTableWidgetItem(str(tok.linea)))
         page.table.setItem(row, 3, QTableWidgetItem(str(tok.columna)))

@@ -236,7 +236,7 @@ class Lexer:
         if self.tablaPalabrasReservadas.esPalabraReservada(lexema):
             tipo = self.tablaPalabrasReservadas.obtenerToken(lexema) or lexema
         else:
-            tipo = 'id."' + lexema + '"'
+            tipo = "id"
             self._registrar_simbolo(lexema, linea_i)
 
         return Token(tipo, lexema, pos_i, linea_i, columna_i)
@@ -272,7 +272,7 @@ class Lexer:
             self._error("Literal entero fuera del rango de int (falta sufijo L)",
                         lexema, linea_i, columna_i)
 
-        return Token(tipo + "." + lexema, lexema, pos_i, linea_i, columna_i)
+        return Token(tipo, lexema, pos_i, linea_i, columna_i)
 
     def _token_operador(self, pos_i, linea_i, columna_i) -> Optional[Token]:
         estado = self._recorrer_afd(self._afd_op)
@@ -459,3 +459,4 @@ public class Prueba {
     lexer = Lexer()
     lexer.lexerFuente(codigo_fuente)
     lexer.printReporte()
+    print(lexer.tablaTokens)
