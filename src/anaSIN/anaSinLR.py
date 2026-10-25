@@ -13,11 +13,27 @@ from anaSIN.primeros_siguientes.primeros import Primeros
 
 class AnaSinLR:
     def __init__(self, tiraTokens, gramatica):
+        if not gramatica.es_aumentada:
+            raise ValueError(
+                "La gramática no está aumentada: el análisis LR requiere "
+                "una producción inicial de la forma S' -> S $."
+            )
+        self.gramatica = gramatica
+
         self.tiraTokens = [
             "$" if getattr(token, "tipo", token) == "EOF" else token
             for token in tiraTokens
         ]
-        self.gramatica = gramatica
+
+        self.primeros = Primeros(self.gramatica)
+        self.primeros.calcular()
+        # ... el resto igual
+        
+        
+        self.tiraTokens = [
+            "$" if getattr(token, "tipo", token) == "EOF" else token
+            for token in tiraTokens
+        ]
 
         self.primeros = Primeros(self.gramatica)
         self.primeros.calcular()
@@ -28,6 +44,11 @@ class AnaSinLR:
 
         self.tablaAS = TablaAnalisis(self.gramatica, self.coleccion, self.siguientes).construir()
 
+        # Datos de como el ANALSIN se va trabajando
+        self.hist_pila = []
+        self.hist_entrada = []
+        self.hist_salida = []
+
     def analizar(self, mostrar=True):
         entrada = list(self.tiraTokens)
         if not entrada or self._simbolo_token(entrada[-1]) != "$":
@@ -36,6 +57,11 @@ class AnaSinLR:
         puntero = 0
         self.pila = [0]
 
+        # Valores vacios
+        self.hist_pila = []
+        self.hist_entrada = []
+        self.hist_salida = []
+
         while True:
             estado = self.pila[-1]
             simbolo = self._simbolo_token(entrada[puntero])
@@ -43,11 +69,8 @@ class AnaSinLR:
 
             if accion.startswith("d"):
                 destino = self._numero_accion(accion, "desplazamiento")
-                if mostrar:
-                    print(self.pila, end = "\t")
-                    print(entrada[puntero:], end="\t\t\t\t\t")
-                    print(accion)
-                    
+                self._registrar(entrada, puntero, accion)
+
                 self.pila.extend((simbolo, destino))
                 puntero += 1
                 continue
@@ -61,10 +84,7 @@ class AnaSinLR:
                     if simbolo != "ε"
                 ]
 
-                if mostrar:
-                    print(self.pila, end = "\t")
-                    print(entrada[puntero:], end="\t\t\t\t\t")
-                    print(f"{accion}: {produccion}")
+                self._registrar(entrada, puntero, f"{accion}: {produccion}")
 
                 elementos_a_sacar = 2 * len(simbolos)
                 if elementos_a_sacar:
@@ -76,6 +96,13 @@ class AnaSinLR:
                     produccion.izquierda,
                 )
                 if destino == "error":
+                    self._registrar(
+                        entrada,
+                        puntero,
+                        f"error: Ir_a({estado_anterior}, {produccion.izquierda})",
+                    )
+                    if mostrar:
+                        self.mostrar_traza()
                     raise SyntaxError(
                         "No existe transición Ir_a("
                         f"{estado_anterior}, {produccion.izquierda}) "
@@ -86,22 +113,38 @@ class AnaSinLR:
                 continue
 
             if accion == "aceptar":
+                self._registrar(entrada, puntero, "aceptar")
                 if mostrar:
-                    print(self.pila, end = "\t")
-                    print(entrada[puntero:], end="\t\t\t\t\t")
-                    print("aceptar")
+                    self.mostrar_traza()
                 return True
 
+            self._registrar(entrada, puntero, f"error: {accion}")
+            if mostrar:
+                self.mostrar_traza()
             raise SyntaxError(
                 f"Error sintáctico en el token {simbolo!r}, "
                 f"estado {estado}; acción: {accion!r}."
             )
 
+    def _registrar(self, entrada, puntero, accion):
+        self.hist_pila.append(list(self.pila))
+        self.hist_entrada.append(
+            [self._simbolo_token(token) for token in entrada[puntero:]]
+        )
+        self.hist_salida.append(accion)
+
+    def mostrar_traza(self):
+        print(f"{'PILA':<40}{'ENTRADA':<35}SALIDA")
+        print("-" * 100)
+        for pila, entrada, salida in zip(
+            self.hist_pila, self.hist_entrada, self.hist_salida
+        ):
+            print(f"{str(pila):<40}{str(entrada):<35}{salida}")
+
     @staticmethod
     def _simbolo_token(token):
         simbolo = getattr(token, "tipo", token)
         return "$" if simbolo == "EOF" else simbolo
-    
 
     @staticmethod
     def _numero_accion(accion, nombre):
@@ -131,4 +174,5 @@ if __name__ == "__main__":
     gramatica.agregar_produccion("S -> id ( nint )", 2)
 
     print(f"\nAnálisis sintáctico de: {fuente}")
-    AnaSinLR(tira_tokens, gramatica).analizar()
+    analizador = AnaSinLR(tira_tokens, gramatica)
+    analizador.analizar()
