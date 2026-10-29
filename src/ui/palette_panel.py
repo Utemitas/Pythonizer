@@ -39,10 +39,10 @@ _STYLE = """
         border-radius: 5px;
         padding: 6px 8px;
         font-size: 13px;
-        selection-background-color: #cfe3fa;
+        selection-background-color: #e4e4e4;
         selection-color: #1f1f1f;
     }
-    QLineEdit#paletteInput:focus { border: 1px solid #0060c0; }
+    QLineEdit#paletteInput:focus { border: 1px solid #005fb8; }
     QLabel#paletteHint {
         color: #8a8a8a; font-size: 11px; padding: 0 4px;
     }
@@ -54,11 +54,11 @@ _STYLE = """
         font-size: 13px;
     }
     QListWidget#paletteList::item { padding: 0 8px; border-radius: 4px; }
-    QListWidget#paletteList::item:hover { background-color: #f0f0f0; }
+    QListWidget#paletteList::item:hover { background-color: #f2f2f2; }
     QListWidget#paletteList::item:selected,
     QListWidget#paletteList::item:selected:active,
     QListWidget#paletteList::item:selected:!active {
-        background-color: #e4ecf7; color: #1f1f1f;
+        background-color: #e4e4e4; color: #1f1f1f;
     }
 """
 

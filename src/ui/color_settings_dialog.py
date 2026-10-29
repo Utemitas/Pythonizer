@@ -25,7 +25,7 @@ class ColorSwatch(QPushButton):
     def set_color(self, color_hex: str):
         self.color_hex = color_hex
         self.setStyleSheet(
-            f"background-color: {color_hex}; border: 1px solid #666; border-radius: 3px;"
+            f"background-color: {color_hex}; border: 1px solid #cecece; border-radius: 2px;"
         )
 
 

@@ -1,11 +1,10 @@
-from PyQt6.QtWidgets import QPlainTextEdit, QWidget, QTextEdit
+from PyQt6.QtWidgets import QPlainTextEdit, QWidget
 from PyQt6.QtGui import (
-    QPainter, QColor, QTextFormat, QFont, QSyntaxHighlighter,
-    QTextCharFormat
+    QPainter, QColor, QFont, QSyntaxHighlighter, QTextCharFormat, QPen
 )
-from PyQt6.QtCore import Qt, QRect, QSize, QRegularExpression
+from PyQt6.QtCore import Qt, QRect, QRectF, QSize, QRegularExpression
 
-from ui.settings import is_dark, tint
+from ui.settings import is_dark, tint, scrollbar_qss
 
 
 JAVA_KEYWORDS = [
@@ -21,16 +20,28 @@ JAVA_KEYWORDS = [
 ]
 
 
+# Palabras de control de flujo: VS Code las pinta en morado, aparte del resto.
+JAVA_CONTROL_KEYWORDS = {
+    "break", "case", "catch", "continue", "default", "do", "else", "finally",
+    "for", "if", "return", "switch", "throw", "try", "while",
+}
+
 # Paletas de resaltado: la oscura es la de VS Code Dark+, la clara la de Light+
 # (los colores pastel del tema oscuro casi no se ven sobre fondo blanco).
 DARK_SYNTAX = {
-    "keyword": "#569cd6", "type": "#4ec9b0", "string": "#ce9178",
-    "number": "#b5cea8", "annotation": "#dcdcaa", "comment": "#6a9955",
+    "keyword": "#569cd6", "control": "#c586c0", "type": "#4ec9b0",
+    "function": "#dcdcaa", "string": "#ce9178", "number": "#b5cea8",
+    "annotation": "#dcdcaa", "comment": "#6a9955",
 }
 LIGHT_SYNTAX = {
-    "keyword": "#0000ff", "type": "#267f99", "string": "#a31515",
-    "number": "#098658", "annotation": "#795e26", "comment": "#008000",
+    "keyword": "#0000ff", "control": "#af00db", "type": "#267f99",
+    "function": "#795e26", "string": "#a31515", "number": "#098658",
+    "annotation": "#795e26", "comment": "#008000",
 }
+
+# Fuente del editor: la de VS Code en cada sistema, con respaldos.
+EDITOR_FONTS = ["Consolas", "Droid Sans Mono", "DejaVu Sans Mono", "Noto Sans Mono", "monospace"]
+EDITOR_FONT_PX = 14
 
 
 class JavaHighlighter(QSyntaxHighlighter):
@@ -52,12 +63,20 @@ class JavaHighlighter(QSyntaxHighlighter):
         pal = DARK_SYNTAX if self._dark else LIGHT_SYNTAX
         self.rules = []
 
+        # Llamadas a funciones: nombre seguido de "(" (las palabras reservadas
+        # como if/for/while se sobrescriben con su color en la regla siguiente)
+        function_format = QTextCharFormat()
+        function_format.setForeground(QColor(pal["function"]))
+        self.rules.append((QRegularExpression(r"\b[a-z_][A-Za-z0-9_]*(?=\s*\()"), function_format))
+
         kw_format = QTextCharFormat()
         kw_format.setForeground(QColor(pal["keyword"]))
-        kw_format.setFontWeight(QFont.Weight.Bold)
+        control_format = QTextCharFormat()
+        control_format.setForeground(QColor(pal["control"]))
         for kw in JAVA_KEYWORDS:
             pattern = QRegularExpression(r"\b" + kw + r"\b")
-            self.rules.append((pattern, kw_format))
+            fmt = control_format if kw in JAVA_CONTROL_KEYWORDS else kw_format
+            self.rules.append((pattern, fmt))
 
         # Tipos comunes (mayúscula inicial) - heurística simple
         type_format = QTextCharFormat()
@@ -142,10 +161,14 @@ class CodeEditor(QPlainTextEdit):
         self._fg_color = "#2b2b2b"
         self._sel_color = "#cfe3f8"
 
-        font = QFont("Consolas", 11)
+        font = QFont()
+        font.setFamilies(EDITOR_FONTS)
+        font.setPixelSize(EDITOR_FONT_PX)
         font.setStyleHint(QFont.StyleHint.Monospace)
         self.setFont(font)
         self.setTabStopDistance(4 * self.fontMetrics().horizontalAdvance(" "))
+        self.setCursorWidth(2)
+        self.setFrameShape(QPlainTextEdit.Shape.NoFrame)
 
         self.blockCountChanged.connect(self.update_line_number_area_width)
         self.updateRequest.connect(self.update_line_number_area)
@@ -173,14 +196,16 @@ class CodeEditor(QPlainTextEdit):
                 selection-background-color: {self._sel_color};
                 selection-color: {fg_color};
             }}
+            {scrollbar_qss(fg_color)}
         """)
         self.line_number_area.update()
         self.highlight_current_line()
 
     def line_number_area_width(self):
-        digits = max(1, len(str(max(1, self.blockCount()))))
-        space = 10 + self.fontMetrics().horizontalAdvance("9") * digits
-        return space
+        # como el gutter de VS Code: margen a la izquierda y espacio a la derecha
+        # (donde VS Code pone los botones de plegado)
+        digits = max(2, len(str(max(1, self.blockCount()))))
+        return 18 + self.fontMetrics().horizontalAdvance("9") * digits + 22
 
     def update_line_number_area_width(self, _):
         self.setViewportMargins(self.line_number_area_width(), 0, 0, 0)
@@ -201,17 +226,23 @@ class CodeEditor(QPlainTextEdit):
         )
 
     def highlight_current_line(self):
-        extra_selections = []
-        if not self.isReadOnly():
-            selection = QTextEdit.ExtraSelection()
-            # línea actual: un tono apenas distinto al fondo (más claro u oscuro)
-            line_color = QColor(tint(self._bg_color, 6 if not is_dark(self._bg_color) else 30))
-            selection.format.setBackground(line_color)
-            selection.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
-            selection.cursor = self.textCursor()
-            selection.cursor.clearSelection()
-            extra_selections.append(selection)
-        self.setExtraSelections(extra_selections)
+        # VS Code marca la línea actual con un borde gris (no con relleno);
+        # se dibuja en paintEvent. Aquí solo se pide repintar.
+        self.viewport().update()
+        self.line_number_area.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.isReadOnly() or self.textCursor().hasSelection():
+            return
+        block = self.textCursor().block()
+        geo = self.blockBoundingGeometry(block).translated(self.contentOffset())
+        painter = QPainter(self.viewport())
+        # #eeeeee sobre blanco (lineHighlightBorder de Light+), #282828 en oscuro
+        pen = QPen(QColor(tint(self._bg_color, 7 if not is_dark(self._bg_color) else 30)), 2)
+        painter.setPen(pen)
+        painter.drawRect(QRectF(1, geo.top() + 1, self.viewport().width() - 2, geo.height() - 2))
+        painter.end()
 
     def line_number_area_paint_event(self, event):
         painter = QPainter(self.line_number_area)
@@ -222,16 +253,22 @@ class CodeEditor(QPlainTextEdit):
         top = self.blockBoundingGeometry(block).translated(self.contentOffset()).top()
         bottom = top + self.blockBoundingRect(block).height()
 
-        # color de los números de línea: derivado del color de letra, algo atenuado
-        number_color = QColor(self._fg_color)
-        number_color.setAlpha(140)
+        # números de línea: los de VS Code Light (#6e7681, la actual #171184);
+        # en fondos oscuros se derivan del color de letra
+        if is_dark(self._bg_color):
+            number_color = QColor(self._fg_color)
+            number_color.setAlpha(120)
+            active_color = QColor(self._fg_color)
+        else:
+            number_color, active_color = QColor("#6e7681"), QColor("#171184")
+        current = self.textCursor().blockNumber()
 
         while block.isValid() and top <= event.rect().bottom():
             if block.isVisible() and bottom >= event.rect().top():
                 number = str(block_number + 1)
-                painter.setPen(number_color)
+                painter.setPen(active_color if block_number == current else number_color)
                 painter.drawText(
-                    0, int(top), self.line_number_area.width() - 6, self.fontMetrics().height(),
+                    0, int(top), self.line_number_area.width() - 22, self.fontMetrics().height(),
                     Qt.AlignmentFlag.AlignRight, number
                 )
             block = block.next()

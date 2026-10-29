@@ -2,14 +2,20 @@ import os
 import tempfile
 from PyQt6.QtWidgets import (
     QMainWindow, QSplitter, QTabWidget, QToolButton,
-    QFileDialog, QMessageBox, QDialog
+    QFileDialog, QMessageBox, QDialog, QLabel
 )
-from PyQt6.QtCore import Qt, QSize, QPoint
-from PyQt6.QtGui import QAction, QKeySequence, QIcon, QPixmap, QPainter, QPolygon, QColor
+from PyQt6.QtCore import Qt, QSize, QPoint, QPointF, QRectF
+from PyQt6.QtGui import (
+    QAction, QKeySequence, QIcon, QPixmap, QPainter, QPolygon, QColor, QPen, QFont
+)
 
-from ui.explorer_panel import ExplorerPanel
+from ui.explorer_panel import ExplorerPanel, icono_para_archivo
 from ui.editor_widget import CodeEditor
-from ui.settings import AppSettings, with_defaults, rgba
+from ui.logo import python_logo_path, LOGO_SIZE
+from ui.settings import (
+    AppSettings, with_defaults, rgba, tint, is_dark, border_for, controls_qss,
+    scrollbar_qss, ACCENT, MUTED_TEXT,
+)
 from ui.color_settings_dialog import ColorSettingsDialog
 from ui.credits_window import credits_window
 from anaLEX.motor.lexer import Lexer
@@ -23,6 +29,94 @@ from anaSIN.Tabla_Analisis.tabla_analisis import TablaAnalisis
 from anaSIN.gramatica import Gramatica
 from anaSIN.primeros_siguientes.primeros import Primeros
 from anaSIN.primeros_siguientes.siguientes import Siguientes
+
+
+# Carpeta de pruebas del proyecto: ../tests relativo a src/main.py
+TESTS_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "tests"))
+
+
+def _icono_cerrar(color: str) -> QIcon:
+    """La "x" fina de las pestañas de VS Code."""
+    pix = QPixmap(32, 32)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(color), 2.4)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    p.drawLine(QPointF(10, 10), QPointF(22, 22))
+    p.drawLine(QPointF(22, 10), QPointF(10, 22))
+    p.end()
+    return QIcon(pix)
+
+
+class EditorTabs(QTabWidget):
+    """Pestañas del editor. Sin archivos abiertos muestra, como VS Code, el
+    logo en marca de agua y los atajos principales."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._hints: list[QAction] = []
+        self._text = QColor("#3b3b3b")
+        self._logo = python_logo_path()
+
+    def set_watermark(self, actions: list[QAction], text_color: str):
+        self._hints = actions
+        self._text = QColor(text_color)
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.count():
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        cx, cy = self.width() / 2, self.height() / 2 - 40
+
+        # logo en marca de agua
+        size = min(180.0, self.width() * 0.3, self.height() * 0.3)
+        p.save()
+        p.translate(cx - size / 2, cy - size - 10)
+        p.scale(size / LOGO_SIZE, size / LOGO_SIZE)
+        marca = QColor(self._text)
+        marca.setAlpha(18)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(marca)
+        p.drawPath(self._logo)
+        p.restore()
+
+        # atajos: etiqueta a la izquierda, teclas en "teclitas" a la derecha
+        label_font = QFont()
+        label_font.setPixelSize(13)
+        key_font = QFont()
+        key_font.setPixelSize(11)
+        muted = QColor(self._text)
+        muted.setAlpha(150)
+        y = cy + 20
+        for action in self._hints:
+            if action.shortcut().isEmpty():
+                continue
+            label = action.text().replace("…", "").replace("&", "")
+            p.setFont(label_font)
+            p.setPen(muted)
+            p.drawText(QRectF(0, y, cx - 8, 24),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, label)
+            x = cx + 8
+            p.setFont(key_font)
+            fm = p.fontMetrics()
+            for chord in action.shortcut().toString(QKeySequence.SequenceFormat.NativeText).split(", "):
+                for key in chord.split("+"):
+                    w = fm.horizontalAdvance(key) + 10
+                    box = QRectF(x, y + 3, w, 18)
+                    p.setPen(QPen(QColor(0, 0, 0, 40), 1))
+                    p.setBrush(QColor(221, 221, 221, 100))
+                    p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
+                    p.setPen(muted)
+                    p.drawText(box, Qt.AlignmentFlag.AlignCenter, key)
+                    x += w + 3
+                x += 6
+            y += 30
+        p.end()
 
 
 class MainWindow(QMainWindow):
@@ -51,10 +145,15 @@ class MainWindow(QMainWindow):
         self.explorer = ExplorerPanel()
         self.explorer.fileOpened.connect(self.open_file)
 
-        self.tabs = QTabWidget()
+        self.tabs = EditorTabs()
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
+        self.tabs.setDocumentMode(True)
+        self.tabs.setIconSize(QSize(16, 16))
+        self.tabs.tabBar().setExpanding(False)
+        self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideNone)
         self.tabs.tabCloseRequested.connect(self._close_tab)
+        self.tabs.currentChanged.connect(lambda _: self._update_status_bar())
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self.explorer)
@@ -62,9 +161,21 @@ class MainWindow(QMainWindow):
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([260, 1040])
+        splitter.setHandleWidth(1)
 
         self.setCentralWidget(splitter)
         self._splitter = splitter
+
+        # barra de estado (solo informativa): posición del cursor, codificación, lenguaje
+        status = self.statusBar()
+        status.setSizeGripEnabled(False)
+        self.status_cursor = QLabel()
+        self.status_encoding = QLabel("UTF-8")
+        self.status_eol = QLabel("LF")
+        self.status_language = QLabel()
+        for label in (self.status_cursor, self.status_encoding, self.status_eol, self.status_language):
+            status.addPermanentWidget(label)
+        self._update_status_bar()
 
     def _build_menus(self):
         menubar = self.menuBar()
@@ -95,6 +206,9 @@ class MainWindow(QMainWindow):
         file_menu.addAction(act_save_as)
 
         file_menu.addSeparator()
+
+        self._act_open_folder = act_open_folder
+        self._act_open_file = act_open_file
 
         act_exit = QAction("Exit", self)
         act_exit.setShortcut(QKeySequence.StandardKey.Quit)
@@ -128,6 +242,28 @@ class MainWindow(QMainWindow):
         self.act_credits = QAction("Show credits", self)
         self.act_credits.triggered.connect(self._show_credits)
         credits_menu.addAction(self.act_credits)
+        
+        # --- Open Current Source Folder ---
+        open_folder_menu = menubar.addMenu("Open Current Source Folder")
+        self.act_open_current_folder = QAction("Open Current Source Folder", self)
+        self.act_open_current_folder.setShortcut(QKeySequence("Ctrl+Shift+O"))
+        self.act_open_current_folder.triggered.connect(self._open_current_source_folder)
+        open_folder_menu.addAction(self.act_open_current_folder)
+
+        # atajos que se muestran en el editor vacío
+        self.tabs.set_watermark([
+            self._act_open_folder, self._act_open_file, self.act_open_current_folder,
+            self.act_toggle_explorer, self.act_run,
+        ], self.colors["text_color"])
+
+    def _open_current_source_folder(self):
+        """Abre en el explorer la carpeta de pruebas del proyecto (../tests desde main.py)."""
+        if not os.path.isdir(TESTS_DIR):
+            QMessageBox.warning(self, "Carpeta no encontrada",
+                                f"No existe la carpeta de pruebas:\n{TESTS_DIR}")
+            return
+        self.explorer.open_folder(TESTS_DIR)
+        self.explorer.show()
 
     # ------------------------------------------------------------------ #
     # botón "play" (transpilar) en la esquina superior derecha
@@ -141,7 +277,7 @@ class MainWindow(QMainWindow):
         self.run_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.run_button.clicked.connect(self._on_run_clicked)
         self.menuBar().setCornerWidget(self.run_button, Qt.Corner.TopRightCorner)
-        self._update_run_icon("#3fb950")  # verde por defecto
+        self._update_run_icon("#388a34")  # verde del botón "Run" de VS Code
 
     def _update_run_icon(self, color_hex: str):
         size = 16
@@ -331,29 +467,54 @@ class MainWindow(QMainWindow):
         workspace_bg = colors["workspace_bg"]
         text_color = colors["text_color"]
         selection_bg = colors["selection_bg"]
-        border = rgba(text_color, 0.25)
+        border = border_for(sidebar_bg)
+        # pestañas inactivas en gris (tab.inactiveForeground de VS Code)
+        muted = MUTED_TEXT if not is_dark(sidebar_bg) else rgba(text_color, 0.6)
+        menu_border = "#cecece" if not is_dark(workspace_bg) else tint(workspace_bg, 50)
 
         self.setStyleSheet(f"""
             QMainWindow {{ background-color: {workspace_bg}; }}
             QMenuBar {{
-                background-color: {titlebar_bg}; color: {text_color}; border: none;
+                background-color: {titlebar_bg}; color: {text_color};
+                border: none; border-bottom: 1px solid {border};
+                padding: 2px 4px; font-size: 13px;
             }}
-            QMenuBar::item:selected {{ background-color: {button_bg}; }}
+            QMenuBar::item {{ background: transparent; padding: 4px 8px; border-radius: 4px; }}
+            QMenuBar::item:selected, QMenuBar::item:pressed {{ background-color: {button_bg}; }}
             QMenu {{
-                background-color: {sidebar_bg}; color: {text_color}; border: 1px solid {border};
+                background-color: {workspace_bg}; color: {text_color};
+                border: 1px solid {menu_border}; padding: 4px 0; font-size: 13px;
             }}
-            QMenu::item:selected {{ background-color: {button_bg}; }}
-            QTabWidget::pane {{ border: none; background-color: {workspace_bg}; }}
+            QMenu::item {{ padding: 5px 30px 5px 24px; background: transparent; }}
+            QMenu::item:selected {{ background-color: {button_bg}; color: {text_color}; }}
+            QMenu::separator {{ height: 1px; background: {border}; margin: 4px 0; }}
+            QTabWidget::pane {{
+                border: none; border-top: 1px solid {border}; top: -1px;
+                background-color: {workspace_bg};
+            }}
+            QTabBar {{ background-color: {sidebar_bg}; }}
             QTabBar::tab {{
-                background-color: {sidebar_bg}; color: {text_color};
-                padding: 6px 14px; border: none; margin-right: 1px;
+                background-color: {sidebar_bg}; color: {muted};
+                height: 35px; padding: 0 6px 0 10px; font-size: 13px;
+                border: none; border-right: 1px solid {border};
+                border-top: 1px solid {sidebar_bg}; border-bottom: 1px solid {border};
             }}
-            QTabBar::tab:hover {{ background-color: {button_bg}; }}
+            QTabBar::tab:hover {{ background-color: {workspace_bg}; }}
             QTabBar::tab:selected {{
                 background-color: {workspace_bg}; color: {text_color};
-                border-top: 2px solid #007acc;
+                border-top: 1px solid {ACCENT}; border-bottom: 1px solid {workspace_bg};
             }}
-            QSplitter::handle {{ background-color: {sidebar_bg}; }}
+            QTabBar QToolButton {{ border: none; border-radius: 4px; background: transparent; }}
+            QTabBar QToolButton:hover {{ background-color: {button_bg}; }}
+            QSplitter::handle {{ background-color: {border}; }}
+            QStatusBar {{
+                background-color: {titlebar_bg}; color: {text_color};
+                border-top: 1px solid {border}; font-size: 12px; min-height: 22px;
+            }}
+            QStatusBar::item {{ border: none; }}
+            QStatusBar QLabel {{ color: {text_color}; padding: 0 8px; font-size: 12px; }}
+            {scrollbar_qss(text_color)}
+            {controls_qss(colors)}
         """)
 
         # propagar a los sub-widgets
@@ -367,11 +528,33 @@ class MainWindow(QMainWindow):
             editor = self.tabs.widget(i)
             if isinstance(editor, CodeEditor):
                 editor.apply_colors(workspace_bg, text_color, selection_bg)
+        self._close_icon = _icono_cerrar(text_color)
+        for i in range(self.tabs.count()):
+            btn = self.tabs.tabBar().tabButton(i, self.tabs.tabBar().ButtonPosition.RightSide)
+            if btn is not None:
+                btn.setIcon(self._close_icon)
+        if getattr(self.tabs, "_hints", None):
+            self.tabs.set_watermark(self.tabs._hints, text_color)
 
         self.run_button.setStyleSheet(f"""
             QToolButton {{ border: none; border-radius: 4px; margin-right: 4px; }}
             QToolButton:hover {{ background-color: {button_bg}; }}
         """)
+
+    # ------------------------------------------------------------------ #
+    # barra de estado
+
+    def _update_status_bar(self):
+        editor = self._current_editor()
+        hay_editor = isinstance(editor, CodeEditor)
+        for label in (self.status_cursor, self.status_encoding, self.status_eol, self.status_language):
+            label.setVisible(hay_editor)
+        if not hay_editor:
+            return
+        cursor = editor.textCursor()
+        self.status_cursor.setText(f"Ln {cursor.blockNumber() + 1}, Col {cursor.positionInBlock() + 1}")
+        path = editor.property("file_path") or ""
+        self.status_language.setText("Java" if path.lower().endswith(".java") else "Plain Text")
 
     def _open_color_dialog(self):
         dialog = ColorSettingsDialog(self.colors, self)
@@ -424,10 +607,25 @@ class MainWindow(QMainWindow):
             return
 
         editor.setProperty("file_path", path)
+        editor.cursorPositionChanged.connect(self._update_status_bar)
         filename = os.path.basename(path)
-        index = self.tabs.addTab(editor, filename)
+        index = self.tabs.addTab(editor, icono_para_archivo(path), filename)
+        self._add_close_button(editor)
         self.tabs.setCurrentIndex(index)
         self._open_tabs[path] = index
+
+    def _add_close_button(self, editor):
+        """Botón "x" propio (el de Fusion no se parece al de VS Code); cierra la
+        pestaña igual que antes, por el mismo _close_tab."""
+        btn = QToolButton()
+        btn.setIcon(self._close_icon)
+        btn.setIconSize(QSize(16, 16))
+        btn.setFixedSize(20, 20)
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setToolTip("Close")
+        btn.clicked.connect(lambda: self._close_tab(self.tabs.indexOf(editor)))
+        bar = self.tabs.tabBar()
+        bar.setTabButton(self.tabs.indexOf(editor), bar.ButtonPosition.RightSide, btn)
 
     def _close_tab(self, index: int):
         widget = self.tabs.widget(index)
@@ -469,7 +667,9 @@ class MainWindow(QMainWindow):
             editor.setProperty("file_path", path)
             index = self.tabs.currentIndex()
             self.tabs.setTabText(index, os.path.basename(path))
+            self.tabs.setTabIcon(index, icono_para_archivo(path))
             self._open_tabs[path] = index
+            self._update_status_bar()
 
     def _toggle_explorer(self):
         self.explorer.setVisible(not self.explorer.isVisible())

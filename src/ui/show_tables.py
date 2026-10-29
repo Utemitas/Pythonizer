@@ -27,7 +27,12 @@ from PyQt6.QtCore import (
 from anaLEX.modelo.token import Token
 from anaLEX.modelo.simbolos import Simbolos
 from anaLEX.modelo.error_lexico import ErrorLexico
-from ui.settings import AppSettings, with_defaults, rgba, tint
+from ui.settings import (
+    AppSettings, with_defaults, rgba, tint, border_for, controls_qss, scrollbar_qss,
+    ACCENT, MUTED_TEXT, is_dark,
+)
+
+_UNDERLINE_H = 1  # como el borde de la pestaña activa en los paneles de VS Code
 
 
 # --------------------------------------------------------------------------- #
@@ -128,7 +133,7 @@ class TabBar(QWidget):
         group = QButtonGroup(self)
         group.setExclusive(True)
         for i, text in enumerate(labels):
-            btn = QPushButton(text)
+            btn = QPushButton(text.upper())  # títulos de panel de VS Code: en mayúsculas
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setObjectName("tabButton")
@@ -140,7 +145,7 @@ class TabBar(QWidget):
 
         self._underline = QFrame(self)
         self._underline.setObjectName("tabUnderline")
-        self._underline.setFixedHeight(3)
+        self._underline.setFixedHeight(_UNDERLINE_H)
 
         self._buttons[0].setChecked(True)
 
@@ -172,7 +177,7 @@ class TabBar(QWidget):
 
     def _move_underline(self, animated: bool):
         btn = self._buttons[self._current]
-        target = QRect(btn.x(), self.height() - 3, btn.width(), 3)
+        target = QRect(btn.x(), self.height() - _UNDERLINE_H, btn.width(), _UNDERLINE_H)
         if not animated:
             self._underline.setGeometry(target)
             return
@@ -475,15 +480,17 @@ def build_results_stylesheet(c: dict, root: str) -> str:
     table_bg = c['table_bg']
     # filas alternas y cabecera: un tono apenas distinto al fondo de la tabla
     # (más oscuro si es claro, más claro si es oscuro), así no dependen del sistema.
-    alt_bg = tint(table_bg, 4)
-    header_bg = tint(table_bg, 10)
-    line = rgba(text, 0.15)
+    alt_bg = tint(table_bg, 2)
+    header_bg = c['sidebar_bg'] if c['sidebar_bg'] != table_bg else tint(table_bg, 3)
+    line = border_for(table_bg)
+    muted = MUTED_TEXT if not is_dark(c['sidebar_bg']) else rgba(text, 0.6)
     return f"""
         {root} {{
             background-color: {c['workspace_bg']};
         }}
         #tabWrap {{
             background-color: {c['sidebar_bg']};
+            border-bottom: 1px solid {border_for(c['sidebar_bg'])};
         }}
         #workspace {{
             background-color: {c['workspace_bg']};
@@ -494,27 +501,30 @@ def build_results_stylesheet(c: dict, root: str) -> str:
         QPushButton#tabButton {{
             background: transparent;
             border: none;
-            color: {text};
-            font-size: 13px;
+            color: {muted};
+            font-size: 11px;
             padding: 4px 2px;
+            min-height: 0;
+        }}
+        QPushButton#tabButton:hover {{
+            color: {text};
         }}
         QPushButton#tabButton:checked {{
             color: {text};
-            font-weight: 600;
         }}
         #tabUnderline {{
-            background-color: {text};
-            border-radius: 1px;
+            background-color: {ACCENT};
         }}
         QPushButton#nextBtn {{
             background-color: {c['button_bg']};
             color: {text};
-            border: 1px solid {rgba(text, 0.25)};
-            border-radius: 8px;
+            border: 1px solid rgba(0, 0, 0, 25);
+            border-radius: 2px;
             padding: 0 18px;
+            font-size: 13px;
         }}
         QPushButton#nextBtn:hover {{
-            background-color: {tint(c['button_bg'], 8)};
+            background-color: {tint(c['button_bg'], 10)};
         }}
         QTableWidget {{
             background-color: {table_bg};
@@ -522,11 +532,12 @@ def build_results_stylesheet(c: dict, root: str) -> str:
             color: {text};
             gridline-color: {line};
             border: 1px solid {line};
-            border-radius: 6px;
+            font-size: 13px;
             outline: 0;
         }}
         QTableWidget::item {{
             color: {text};
+            padding: 2px 6px;
         }}
         QTableWidget::item:selected,
         QTableWidget::item:selected:active,
@@ -538,7 +549,11 @@ def build_results_stylesheet(c: dict, root: str) -> str:
             background-color: {header_bg};
             color: {text};
             border: none;
-            padding: 6px;
+            border-right: 1px solid {line};
+            border-bottom: 1px solid {line};
+            padding: 5px 8px;
+            font-size: 12px;
+            font-weight: 600;
         }}
         QTableCornerButton::section {{
             background-color: {header_bg};
@@ -549,6 +564,8 @@ def build_results_stylesheet(c: dict, root: str) -> str:
             font-size: 13px;
             font-style: italic;
         }}
+        {scrollbar_qss(text)}
+        {controls_qss(c)}
     """
 
 
