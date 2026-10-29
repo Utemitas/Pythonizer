@@ -184,7 +184,7 @@ class MainWindow(QMainWindow):
         file_menu = menubar.addMenu("File")
 
         act_open_folder = QAction("Open Folder…", self)
-        act_open_folder.setShortcut(QKeySequence("Ctrl+K Ctrl+O"))
+        act_open_folder.setShortcut(QKeySequence("Ctrl+K, Ctrl+O"))
         act_open_folder.triggered.connect(self.explorer.open_folder_dialog)
         file_menu.addAction(act_open_folder)
 
