@@ -3,8 +3,10 @@ Ventana (aparte) con la tabla de la colección canónica de items LR(0).
 
 Una fila por estado:
     Estado | Elementos            | Ir_a
-    I0     | [E' -> • E $] ...    | E → I1
-                                    T → I2 ...
+    I0     | [E' -> • E $] ...    | Ir_a(I0, E) = I1
+                                    Ir_a(I0, T) = I2 ...
+
+Cada fila crece hasta mostrar todos sus elementos completos.
 
 Usa el mismo estilo que las ventanas del lexer y de Primeros/Siguientes.
 
@@ -50,9 +52,14 @@ class ColeccionWindow(QDialog):
         self.page = TablePage(
             ["Estado", "Elementos", "Ir_a"], "La colección canónica está vacía.")
         header = self.page.table.horizontalHeader()
+        # las columnas se ajustan al texto (sin "…"); si no caben, hay scroll horizontal
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setMinimumSectionSize(60)
+        # y cada fila mide lo que sus líneas (también después de aplicar el estilo)
+        self.page.table.verticalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents)
         self.page.table.setWordWrap(False)
         ws_layout.addWidget(self.page)
         outer.addWidget(workspace)
@@ -69,12 +76,12 @@ class ColeccionWindow(QDialog):
             elementos = "\n".join(str(e) for e in estado.elementos)
 
             salidas = [
-                f"{simbolo} → I{destino}"
+                f"Ir_a(I{i}, {simbolo}) = I{destino}"
                 for (origen, simbolo), destino in coleccion.transiciones.items()
                 if origen == i
             ]
             if i in coleccion.estados_aceptacion:
-                salidas.append("$ → aceptación")
+                salidas.append(f"Ir_a(I{i}, $) = aceptación")
 
             for col, texto in enumerate((f"I{i}", elementos, "\n".join(salidas))):
                 item = QTableWidgetItem(texto)

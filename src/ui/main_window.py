@@ -24,11 +24,13 @@ from ui.gramatica_window import GramaticaWindow
 from ui.palette_panel import PalettePanel
 from ui.coleccion_window import ColeccionWindow
 from ui.tabla_analisis_window import TablaAnalisisWindow
+from ui.analisis_sintactico_window import AnalisisSintacticoWindow
 from anaSIN.Coleccion_Canonica.coleccioncanonica import ColeccionCanonica
 from anaSIN.Tabla_Analisis.tabla_analisis import TablaAnalisis
 from anaSIN.gramatica import Gramatica
 from anaSIN.primeros_siguientes.primeros import Primeros
 from anaSIN.primeros_siguientes.siguientes import Siguientes
+from anaSIN.anaSinLR import AnaSinLR
 
 
 # Carpeta de pruebas del proyecto: ../tests relativo a src/main.py
@@ -338,6 +340,7 @@ class MainWindow(QMainWindow):
             "Primeros y Siguientes": lambda: self._show_primeros_siguientes(text),
             "Colección canónica": lambda: self._show_coleccion_canonica(text),
             "Tabla de análisis sintáctico": lambda: self._show_tabla_analisis(text),
+            "Análisis sintáctico": lambda: self._show_analisis_sintactico(text),
         })
 
     def _cargar_gramatica(self, text: str) -> "Gramatica | None":
@@ -454,6 +457,97 @@ class MainWindow(QMainWindow):
             return
 
         self._mostrar_resultado(TablaAnalisisWindow(None, tabla))
+
+    def _show_analisis_sintactico(self, text: str) -> None:
+        """Analiza un programa .java con la gramática del editor. El programa
+        se elige de las pestañas .java abiertas (con sus cambios sin guardar)
+        o de un archivo."""
+        gramatica = self._cargar_gramatica(text)
+        if gramatica is None:
+            return
+
+        if not gramatica.es_aumentada():
+            QMessageBox.warning(
+                self, "Gramática no aumentada",
+                "El análisis sintáctico LR necesita una gramática aumentada: "
+                "la primera producción debe ser de la forma S' → S $.",
+            )
+            return
+
+        # el diálogo de archivo abre en la carpeta de la gramática (ahí suelen estar sus P*.java)
+        editor = self._current_editor()
+        carpeta = os.path.dirname(editor.property("file_path") or "") if editor else ""
+
+        opciones = {}
+        for i in range(self.tabs.count()):
+            tab = self.tabs.widget(i)
+            path = tab.property("file_path") or ""
+            if path.lower().endswith(".java"):
+                nombre = os.path.basename(path)
+                if nombre in opciones:
+                    nombre = path
+                opciones[nombre] = lambda path=path: self._analizar_pestana(gramatica, path)
+        elegir = lambda: self._elegir_programa(gramatica, carpeta)
+
+        if not opciones:
+            elegir()
+            return
+        opciones["Elegir archivo .java…"] = elegir
+        self.palette.open_menu(opciones)
+
+    def _analizar_pestana(self, gramatica, path: str) -> None:
+        # se busca la pestaña al elegir (no se guarda el widget en el menú)
+        for i in range(self.tabs.count()):
+            tab = self.tabs.widget(i)
+            if tab.property("file_path") == path:
+                self._run_analisis_sintactico(gramatica, tab.toPlainText(), os.path.basename(path))
+                return
+
+    def _elegir_programa(self, gramatica, carpeta: str) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Programa a analizar", carpeta, "Java (*.java);;Todos los archivos (*)")
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as f:
+                code = f.read()
+        except OSError as e:
+            QMessageBox.warning(self, "No se pudo abrir el archivo", str(e))
+            return
+        self._run_analisis_sintactico(gramatica, code, os.path.basename(path))
+
+    def _run_analisis_sintactico(self, gramatica, code: str, programa: str) -> None:
+        lexer = Lexer()
+        tokens = lexer.lexerFuente(code)
+        if lexer.tablaErrores:
+            QMessageBox.warning(
+                self, "Errores léxicos",
+                f"{programa} tiene {len(lexer.tablaErrores)} error(es) léxico(s); "
+                "corrígelos antes del análisis sintáctico (F5 sobre el .java los muestra).",
+            )
+            return
+
+        try:
+            analizador = AnaSinLR(tokens, gramatica)
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Error al preparar el análisis sintáctico",
+                f"{type(e).__name__}: {e}",
+            )
+            return
+
+        # un error sintáctico no es un fallo: la traza queda registrada hasta ahí
+        try:
+            aceptada, mensaje = analizador.analizar(mostrar=False), ""
+        except SyntaxError as e:
+            aceptada, mensaje = False, str(e)
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Error en el análisis sintáctico", f"{type(e).__name__}: {e}")
+            return
+
+        self._mostrar_resultado(
+            AnalisisSintacticoWindow(None, analizador, aceptada, mensaje, programa))
 
     # ------------------------------------------------------------------ #
     # tema / colores

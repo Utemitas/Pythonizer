@@ -1,9 +1,10 @@
 """
 Splash de arranque:
 
-1. Dos serpientes chicas (azul y amarilla) salen reptando de la taza de Java,
-   como si fueran el vapor del café, y se van por arriba de la pantalla.
-2. La taza se desvanece.
+1. Empieza en el cuadro de frame_0000.png: la taza de Java con dos serpientes
+   (azul y amarilla) saliendo como el vapor del café (ver ``splash_frame``).
+2. Las serpientes se van reptando por arriba de la pantalla y la taza se
+   desvanece.
 3. Las serpientes regresan, ya grandes, entrando por los lados; se enroscan
    y se acomodan hasta formar el logo de Python, que es como termina.
 
@@ -19,13 +20,13 @@ from PyQt6.QtWidgets import QWidget
 from PyQt6.QtGui import QPainter, QColor, QFont, QPen, QPainterPath, QPolygonF
 from PyQt6.QtCore import Qt, QTimer, QElapsedTimer, pyqtSignal, QPointF, QRectF
 
+from ui import splash_frame as frame
 from ui.logo import python_logo, LOGO_BLUE, LOGO_YELLOW, LOGO_SIZE
 from ui.settings import ACCENT, BORDER, MUTED_TEXT
 
 WIDTH, HEIGHT = 420, 360
 BG = QColor("#ffffff")
 TEXT = QColor("#3b3b3b")
-JAVA_BLUE = QColor("#5382a1")
 
 # La escena se dibuja en unidades de 200 x 200, escaladas al widget.
 SCENE_SCALE = 1.4
@@ -35,15 +36,12 @@ LOGO_SCALE = 1.1
 LOGO_CENTER = QPointF(100, 88)          # centro del logo final, en la escena
 LOGO_PIVOT = QPointF(55.6, 56.2)        # centro de simetría del logo (unidades del SVG)
 
-RIM_Y = 121                             # boca de la taza
 SIDE_POINTS = 90                        # puntos por lado del contorno (cola→cabeza)
 
-SMALL_LENGTH, SMALL_WIDTH = 70.0, 10.0  # serpientes que salen de la taza
 BIG_WIDTH = 24.0 * LOGO_SCALE           # grosor de cada mitad del logo
 
 # Línea de tiempo (ms)
-T_CUP_IN = (0, 400)
-T_LEAVE = (250, 1750)                   # las chicas salen de la taza y se van
+T_LEAVE = ((450, 1650), (550, 1750))    # azul, amarilla: del primer cuadro a fuera de la pantalla
 T_CUP_OUT = (1650, 2300)
 T_ARRIVE = ((1850, 3350), (1950, 3450))  # azul, amarilla: regresan grandes
 T_SETTLE = (3400, 3800)                 # el cuerpo se ajusta a la forma exacta del logo
@@ -162,13 +160,6 @@ def _body(track: _Track, head: float, length: float, profile, wave_amp: float, w
     return left + right[::-1], eye, centers
 
 
-def _small_profile(s: float) -> float:
-    # cola delgada, cuerpo que engorda y cabeza redondeada
-    taper = 0.35 + 0.65 * min(1.0, s / 0.75)
-    cap = math.sqrt(max(0.0, 1 - max(0.0, (s - 0.84) / 0.16) ** 2))
-    return SMALL_WIDTH * taper * cap
-
-
 def _big_profile_for(length: float):
     """Grosor constante (como el logo) con puntas redondeadas."""
     c = (BIG_WIDTH / 2) / length
@@ -224,14 +215,103 @@ def _path(start, *segments) -> QPainterPath:
     return path
 
 
-def _small_tracks() -> list[_Track]:
-    """De dentro de la taza hacia arriba y fuera de la pantalla: la azul casi
-    recta hacia arriba, la amarilla se abre hacia la esquina superior derecha."""
-    blue = _path((90, RIM_Y + 45), [(90, RIM_Y)],
-                 [(90, 92), (78, 72), (86, 48)], [(94, 22), (82, -5), (78, -70)])
-    yellow = _path((110, RIM_Y + 45), [(110, RIM_Y)],
-                   [(110, 96), (120, 82), (132, 64)], [(146, 42), (178, 22), (250, -12)])
-    return [_Track(blue), _Track(yellow)]
+class _FrameSnake:
+    """Serpiente del primer cuadro. Cada punto del contorno se guarda relativo
+    a su línea central (posición en el camino, desplazamiento tangente y
+    normal), así puede reptar por un camino que empieza en esa línea y, en
+    reposo, queda idéntica al cuadro."""
+
+    H = 1.0          # medio paso para calcular la tangente
+    EVEN_AFTER = 30  # avance en el que el grosor ya quedó parejo
+
+    def __init__(self, outline, spine, eye, exit_segments=()):
+        path = _path(spine[0], *[(q,) for q in spine[1:]], *exit_segments)
+        self.track = _Track(path)
+        spine_len = sum(math.dist(a, b) for a, b in zip(spine, spine[1:]))
+        samples = [k * 0.5 for k in range(-12, int(spine_len / 0.5) + 13)]
+        self._local = [self._to_local(QPointF(*q), samples) for q in outline]
+        self._eye = self._to_local(QPointF(*eye[0]), samples)
+        self.eye_r = eye[1]
+        self._even = self._even_offsets()
+        self.gone = self._advance_until_gone()
+
+    def _even_offsets(self, window: int = 12) -> list[float]:
+        """Desplazamiento normal de cada punto con un grosor parejo (el
+        promedio de ambos lados, suavizado). Al reptar el cuerpo pasa del
+        dibujo exacto a este grosor; si no, los bultos de las curvas se ven
+        como chipotes cuando la serpiente se endereza."""
+        sides = {True: [], False: []}
+        for a, _, across in self._local:
+            sides[across >= 0].append((a, abs(across)))
+        for pts in sides.values():
+            pts.sort()
+
+        def interp(pts, a):
+            if a <= pts[0][0]:
+                return pts[0][1]
+            for (a0, d0), (a1, d1) in zip(pts, pts[1:]):
+                if a <= a1:
+                    return d0 + (d1 - d0) * (a - a0) / ((a1 - a0) or 1.0)
+            return pts[-1][1]
+
+        lo = min(a for a, _, _ in self._local)
+        grid = [(interp(sides[True], lo + k) + interp(sides[False], lo + k)) / 2
+                for k in range(int(max(a for a, _, _ in self._local) - lo) + 2)]
+        half = []
+        for k in range(len(grid)):
+            w = min(window, k, len(grid) - 1 - k)  # ventana más chica cerca de las puntas
+            half.append(sum(grid[k - w:k + w + 1]) / (2 * w + 1))
+        return [math.copysign(half[min(len(half) - 1, round(a - lo))], across) for a, _, across in self._local]
+
+    def _advance_until_gone(self) -> float:
+        """Cuánto tiene que avanzar para quedar toda fuera de la ventana."""
+        view = QRectF(-SCENE_OFFSET.x() / SCENE_SCALE, -SCENE_OFFSET.y() / SCENE_SCALE,
+                      WIDTH / SCENE_SCALE, HEIGHT / SCENE_SCALE).adjusted(-2, -2, 2, 2)
+        advance = 0.0
+        while advance < 1000 and any(view.contains(q) for q in self.pose(advance)[0]):
+            advance += 4.0
+        return advance
+
+    def _frame(self, a: float):
+        p = self.track.point(a)
+        t = _Track._unit(self.track.point(a + self.H) - self.track.point(a - self.H))
+        return p, t, QPointF(-t.y(), t.x())
+
+    def _to_local(self, q: QPointF, samples):
+        a = min(samples, key=lambda a: _dist2(self.track.point(a), q))
+        p, t, n = self._frame(a)
+        d = q - p
+        return a, QPointF.dotProduct(d, t), QPointF.dotProduct(d, n)
+
+    def _at(self, local, advance: float, across=None) -> QPointF:
+        a, along, d = local
+        p, t, n = self._frame(a + advance)
+        return p + t * along + n * (d if across is None else across)
+
+    def pose(self, advance: float):
+        """(contorno, ojo) tras avanzar ``advance`` unidades por el camino."""
+        m = _ease_in_out(min(1.0, advance / self.EVEN_AFTER))
+        outline = [self._at(l, advance, l[2] + (even - l[2]) * m) for l, even in zip(self._local, self._even)]
+        return outline, self._at(self._eye, advance)
+
+
+def _dist2(a: QPointF, b: QPointF) -> float:
+    return (a.x() - b.x()) ** 2 + (a.y() - b.y()) ** 2
+
+
+def _frame_snakes() -> list[_FrameSnake]:
+    """Las serpientes del primer cuadro. Al avanzar, el cuerpo recorre su
+    propia curva en S (por eso reptan) y sale por arriba: la azul derecho
+    hacia arriba, la amarilla abriéndose hacia la esquina superior derecha."""
+    blue = _FrameSnake(frame.BLUE_OUTLINE, frame.BLUE_SPINE, frame.BLUE_EYE)
+    (x0, y0), (x, y) = frame.YELLOW_SPINE[-3], frame.YELLOW_SPINE[-1]
+    norm = math.hypot(x - x0, y - y0)
+    tx, ty = (x - x0) / norm, (y - y0) / norm       # sigue la dirección de la cabeza
+    yellow = _FrameSnake(frame.YELLOW_OUTLINE, frame.YELLOW_SPINE, frame.YELLOW_EYE, [
+        ((x + tx * 14, y + ty * 14), (x + 12, y - 24), (x + 22, y - 34)),   # se endereza hacia arriba
+        ((x + 32, y - 44), (x + 40, y - 60), (x + 62, y - 72)),             # y vuelve a abrirse: otra S
+    ])
+    return [blue, yellow]
 
 
 # Línea central de la serpiente azul del logo (unidades del SVG), de la cola
@@ -282,7 +362,11 @@ class SplashScreen(QWidget):
         self._center_on_screen()
 
         self._shapes = python_logo()
-        self._small = _small_tracks()
+        self._small = _frame_snakes()
+        self._cup = QPainterPath()
+        for poly in frame.CUP:
+            self._cup.addPolygon(QPolygonF([QPointF(*q) for q in poly]))
+            self._cup.closeSubpath()
         self._big = _big_tracks()
 
         # contornos exactos del logo, emparejados con la serpiente grande ya en reposo
@@ -335,8 +419,8 @@ class SplashScreen(QWidget):
         p.setClipRect(QRectF(1, 1, WIDTH - 2, HEIGHT - 2))
         p.translate(SCENE_OFFSET)
         p.scale(SCENE_SCALE, SCENE_SCALE)
-        self._paint_small_snakes(p, t)
         self._paint_cup(p, t)
+        self._paint_small_snakes(p, t)
         self._paint_big_snakes(p, t)
         p.restore()
 
@@ -356,18 +440,13 @@ class SplashScreen(QWidget):
         p.drawEllipse(eye, eye_r, eye_r)
 
     def _paint_small_snakes(self, p: QPainter, t: float):
-        k = _progress(t, T_LEAVE)
-        if k <= 0 or k >= 1:
-            return
-        p.save()
-        # lo que sigue dentro de la taza no se ve
-        p.setClipRect(QRectF(-200, -200, 600, RIM_Y + 203), Qt.ClipOperation.IntersectClip)
-        for track, color in zip(self._small, (LOGO_BLUE, LOGO_YELLOW)):
-            # la cabeza empieza justo bajo el borde y sigue hasta que la cola sale de la pantalla
-            head = 40 + (track.length + SMALL_LENGTH - 40) * (k ** 1.25)
-            outline, eye, _ = _body(track, head, SMALL_LENGTH, _small_profile, 2.5, 34)
-            self._fill_snake(p, outline, eye, 1.5, color)
-        p.restore()
+        for idx, (snake, color) in enumerate(zip(self._small, (frame.BLUE_COLOR, frame.YELLOW_COLOR))):
+            k = _progress(t, T_LEAVE[idx])
+            if k >= 1:
+                continue
+            # arranca quieta (el primer cuadro) y acelera hasta salir de la pantalla
+            outline, eye = snake.pose(snake.gone * k ** 2)
+            self._fill_snake(p, outline, eye, snake.eye_r, color)
 
     def _paint_big_snakes(self, p: QPainter, t: float):
         settle = _ease_in_out(_progress(t, T_SETTLE))
@@ -419,34 +498,15 @@ class SplashScreen(QWidget):
             self._fill_snake(p, outline, eye, eye_r, color)
 
     def _paint_cup(self, p: QPainter, t: float):
-        opacity = _ease_out(_progress(t, T_CUP_IN)) * (1 - _ease_in_out(_progress(t, T_CUP_OUT)))
-        if opacity <= 0:
+        k = _ease_in_out(_progress(t, T_CUP_OUT))
+        if k >= 1:
             return
-        sink = 6 * (1 - _ease_out(_progress(t, T_CUP_IN))) + 10 * _ease_in_out(_progress(t, T_CUP_OUT))
-
         p.save()
-        p.setOpacity(opacity)
-        p.translate(0, sink)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-
-        def band(width, *pts):
-            path = QPainterPath(QPointF(*pts[0]))
-            if len(pts) == 3:
-                path.quadTo(QPointF(*pts[1]), QPointF(*pts[2]))
-            else:
-                path.cubicTo(QPointF(*pts[1]), QPointF(*pts[2]), QPointF(*pts[3]))
-            pen = QPen(JAVA_BLUE, width)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(pen)
-            p.drawPath(path)
-
-        # taza a base de franjas, al estilo del logo de Java
-        band(7.0, (64, RIM_Y), (100, RIM_Y + 13), (136, RIM_Y))                 # borde
-        band(6.5, (72, RIM_Y + 17), (100, RIM_Y + 27), (128, RIM_Y + 17))       # cuerpo
-        band(6.0, (78, RIM_Y + 32), (100, RIM_Y + 40), (122, RIM_Y + 32))       # cuerpo
-        band(5.5, (136, RIM_Y + 2), (156, RIM_Y + 2), (154, RIM_Y + 26), (128, RIM_Y + 34))  # asa
-        band(6.0, (54, RIM_Y + 46), (100, RIM_Y + 64), (148, RIM_Y + 44))       # plato
-        band(4.0, (70, RIM_Y + 60), (104, RIM_Y + 70), (138, RIM_Y + 57))       # sombra del plato
+        p.setOpacity(1 - k)
+        p.translate(0, 10 * k)          # se hunde un poco mientras se desvanece
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(frame.CUP_COLOR))
+        p.drawPath(self._cup)
         p.restore()
 
     def _paint_texts(self, p: QPainter, t: float):

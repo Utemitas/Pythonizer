@@ -17,6 +17,7 @@ class credits_window(QDialog):
             "- Esteban de Jesús Santiago Torres\n"
             "- Isaac Herrera Hernández\n"
             "- Kiran Isaac Hernández Flores\n"
+            "- Claude by Anthropic\n"
             "- ...\n"
             "\n"
             "Version: 1.0.0\n"
