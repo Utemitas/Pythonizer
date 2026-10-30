@@ -3,7 +3,7 @@ S E L
 S' → S$
 S → S ; S
 S → id = E
-S → System.out.print ( L )
+S → System . out . print ( L ) ;
 E → id
 E → nint
 E → E + E

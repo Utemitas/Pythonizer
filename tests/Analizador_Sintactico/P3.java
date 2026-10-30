@@ -1,4 +1,1 @@
-int numero;
-char letra;
-int lista[10];
-float lista2[50];
+int c[2][3][4];
