@@ -17,8 +17,11 @@ class TablaPalabrasReservadas:
             "record", "sealed", "permits", "non-sealed",
             "module", "requires", "exports", "opens",
             "provides", "uses", "with", "to",
-            "transitive", "open" ,"System" ,"out" ,"in", "printf", "print",
-            "Scanner", "nextInt"
+            "transitive", "open" ,"System" ,"in", "printf", "print",
+            "Scanner", "next", "nextLine", "nextInt", "nextLong", "nextShort", "nextByte", 
+            "nextFloat", "nextDouble", "nextBoolean", "nextBigInteger", "nextBigDecimal"
+
+
         }
 
     def esPalabraReservada(self, lexema: str) -> bool:

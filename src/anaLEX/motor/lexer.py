@@ -284,6 +284,11 @@ class Lexer:
             return None
 
         simbolo = self._afd_op.estados_aceptacion[estado]
+        simbolo = {
+            "|": "or_bit",
+            "||": "or_log",
+            "|=": "or_asig",
+        }.get(simbolo, simbolo)
         return Token(simbolo, self.strActual, pos_i, linea_i, columna_i)
 
     def _token_cadena(self, pos_i, linea_i, columna_i) -> Optional[Token]:

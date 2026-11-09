@@ -563,13 +563,13 @@ class MainWindow(QMainWindow):
         tokens = lexer.lexerFuente(code)
         if editor is not None:
             self._marcar_errores_lexicos(editor, lexer.tablaErrores)
-        if lexer.tablaErrores:
-            QMessageBox.warning(
-                self, "Errores léxicos",
-                f"{programa} tiene {len(lexer.tablaErrores)} error(es) léxico(s); "
-                "corrígelos antes del análisis sintáctico (F5 sobre el .java los muestra).",
-            )
-            return
+        # if lexer.tablaErrores:
+        #     QMessageBox.warning(
+        #         self, "Errores léxicos",
+        #         f"{programa} tiene {len(lexer.tablaErrores)} error(es) léxico(s); "
+        #         "corrígelos antes del análisis sintáctico (F5 sobre el .java los muestra).",
+        #     )
+        #     return
 
         try:
             analizador = AnaSinLR(tokens, gramatica)

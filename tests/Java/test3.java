@@ -50,7 +50,7 @@ public class test3{
             case 2:
                 
                 int mascara = 0b1010;
-                num_final = (float) ((c & mascara) | (b ^ a) << 1);
+                
                 break;
 
             case 3:
