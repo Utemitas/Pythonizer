@@ -1,12 +1,9 @@
 """
-UI principal del lexer.
+Ventana de resultados del lexer en Python: tokens, símbolos y errores.
 
-Muestra tres listas (tokens, simbolos, errores) en tablas, una a la vez,
-con navegación por pestañas ("Tokens" / "Simbolos" / "Errores") animada
-con un deslizamiento horizontal, navegable también con las flechas
-izquierda/derecha del teclado. El botón "Siguiente" es independiente de
-las pestañas: está pensado para avanzar a la siguiente etapa del pipeline
-(p. ej. análisis semántico) y simplemente cierra el diálogo (accept()).
+El botón "Siguiente" es independiente de las pestañas: está pensado para avanzar
+a la siguiente etapa del pipeline (p. ej. análisis semántico) y simplemente
+cierra el diálogo (accept()).
 
 Uso:
     LexerWindow(parent, lexer.reporte()).exec()
@@ -15,179 +12,12 @@ Uso:
 import sys
 from typing import List
 
-from PyQt6.QtWidgets import (
-    QApplication, QWidget, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QTableWidget, QTableWidgetItem, QHeaderView, QFrame, QSizePolicy,
-    QButtonGroup, QAbstractItemView, QMessageBox
-)
-from PyQt6.QtCore import (
-    Qt, QEvent, QPoint, QRect, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup,
-)
+from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from anaLEX.modelo.token import Token
 from anaLEX.modelo.simbolos import Simbolos
 from anaLEX.modelo.error_lexico import ErrorLexico
-from ui.settings import (
-    AppSettings, with_defaults, rgba, tint, border_for, controls_qss, scrollbar_qss,
-    ACCENT, MUTED_TEXT, is_dark,
-)
-
-_UNDERLINE_H = 1  # como el borde de la pestaña activa en los paneles de VS Code
-
-
-# --------------------------------------------------------------------------- #
-#  Contenedor que desliza entre "páginas" (una tabla a la vez)
-# --------------------------------------------------------------------------- #
-class SlidingContainer(QWidget):
-    """Muestra un widget hijo a la vez, animando el deslizamiento horizontal
-    entre uno y otro al cambiar de índice."""
-
-    def __init__(self, parent=None, duration: int = 280):
-        super().__init__(parent)
-        self._pages: List[QWidget] = []
-        self._current = 0
-        self._duration = duration
-        self._animating = False
-        self._anim_group = None
-
-    def add_page(self, widget: QWidget):
-        widget.setParent(self)
-        if not self._pages:
-            widget.setGeometry(0, 0, self.width(), self.height())
-            widget.show()
-        else:
-            widget.hide()
-        self._pages.append(widget)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if self._pages and not self._animating:
-            self._pages[self._current].setGeometry(0, 0, self.width(), self.height())
-
-    def current_index(self) -> int:
-        return self._current
-
-    def go_to(self, index: int):
-        if self._animating or index == self._current:
-            return
-        if not (0 <= index < len(self._pages)):
-            return
-
-        going_forward = index > self._current
-        current_widget = self._pages[self._current]
-        next_widget = self._pages[index]
-
-        w, h = self.width(), self.height()
-        start_x = w if going_forward else -w
-
-        next_widget.setGeometry(start_x, 0, w, h)
-        next_widget.show()
-        next_widget.raise_()
-
-        anim_current = QPropertyAnimation(current_widget, b"pos", self)
-        anim_current.setDuration(self._duration)
-        anim_current.setEasingCurve(QEasingCurve.Type.OutCubic)
-        anim_current.setStartValue(QPoint(0, 0))
-        anim_current.setEndValue(QPoint(-start_x, 0))
-
-        anim_next = QPropertyAnimation(next_widget, b"pos", self)
-        anim_next.setDuration(self._duration)
-        anim_next.setEasingCurve(QEasingCurve.Type.OutCubic)
-        anim_next.setStartValue(QPoint(start_x, 0))
-        anim_next.setEndValue(QPoint(0, 0))
-
-        group = QParallelAnimationGroup(self)
-        group.addAnimation(anim_current)
-        group.addAnimation(anim_next)
-        self._animating = True
-
-        def _on_finished():
-            current_widget.hide()
-            current_widget.move(0, 0)
-            self._current = index
-            self._animating = False
-
-        group.finished.connect(_on_finished)
-        self._anim_group = group  # evita que el GC lo recoja a mitad de animación
-        group.start()
-
-
-# --------------------------------------------------------------------------- #
-#  Pestaña con indicador subrayado
-# --------------------------------------------------------------------------- #
-class TabBar(QWidget):
-    """Barra de pestañas tipo 'Tokens | Simbolos | Errores' con un
-    subrayado que se anima hacia el botón activo."""
-
-    def __init__(self, labels: List[str], parent=None):
-        super().__init__(parent)
-        self._buttons: List[QPushButton] = []
-        self._current = 0
-        self._on_change = None  # callback(index)
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(28)
-        layout.addStretch()
-
-        group = QButtonGroup(self)
-        group.setExclusive(True)
-        for i, text in enumerate(labels):
-            btn = QPushButton(text.upper())  # títulos de panel de VS Code: en mayúsculas
-            btn.setCheckable(True)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setObjectName("tabButton")
-            btn.clicked.connect(lambda _, idx=i: self._select(idx))
-            group.addButton(btn)
-            layout.addWidget(btn)
-            self._buttons.append(btn)
-        layout.addStretch()
-
-        self._underline = QFrame(self)
-        self._underline.setObjectName("tabUnderline")
-        self._underline.setFixedHeight(_UNDERLINE_H)
-
-        self._buttons[0].setChecked(True)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self._move_underline(animated=False)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._move_underline(animated=False)
-
-    def set_on_change(self, callback):
-        self._on_change = callback
-
-    def _select(self, index: int):
-        if index == self._current:
-            return
-        self._current = index
-        self._move_underline(animated=True)
-        if self._on_change:
-            self._on_change(index)
-
-    def set_index(self, index: int):
-        """Sincroniza la pestaña activa sin disparar el callback (usado por 'Siguiente')."""
-        if 0 <= index < len(self._buttons):
-            self._current = index
-            self._buttons[index].setChecked(True)
-            self._move_underline(animated=True)
-
-    def _move_underline(self, animated: bool):
-        btn = self._buttons[self._current]
-        target = QRect(btn.x(), self.height() - _UNDERLINE_H, btn.width(), _UNDERLINE_H)
-        if not animated:
-            self._underline.setGeometry(target)
-            return
-        anim = QPropertyAnimation(self._underline, b"geometry", self)
-        anim.setDuration(220)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        anim.setStartValue(self._underline.geometry())
-        anim.setEndValue(target)
-        anim.start()
-        self._underline_anim = anim
+from ui.results_window import ResultsWindow, TablePage
 
 
 # --------------------------------------------------------------------------- #
@@ -229,100 +59,18 @@ def _parse_reporte(reporte):
 
 
 # --------------------------------------------------------------------------- #
-#  Tablas
+#  Ventana
 # --------------------------------------------------------------------------- #
-def _make_table(headers: List[str]) -> QTableWidget:
-    table = QTableWidget()
-    table.setColumnCount(len(headers))
-    table.setHorizontalHeaderLabels(headers)
-    table.verticalHeader().setVisible(False)
-    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-    table.setAlternatingRowColors(True)
-    table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-    return table
-
-
-class TablePage(QWidget):
-    """Envuelve una tabla y, cuando no hay filas, muestra un mensaje
-    centrado en su lugar en vez de dejar la tabla en blanco."""
-
-    def __init__(self, headers: List[str], empty_text: str, parent=None):
-        super().__init__(parent)
-        self.table = _make_table(headers)
-
-        self.empty_label = QLabel(empty_text, self)
-        self.empty_label.setObjectName("emptyState")
-        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.empty_label.setWordWrap(True)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.table, 1)
-        layout.addWidget(self.empty_label, 1)
-        self.empty_label.hide()
-
-    def set_rows(self, count: int):
-        vacio = count == 0
-        self.table.setVisible(not vacio)
-        self.empty_label.setVisible(vacio)
-
-
-def _fill_tokens(page: TablePage, tokens: List[Token]):
-    page.table.setRowCount(len(tokens))
-    for row, tok in enumerate(tokens):
-        page.table.setItem(row, 0, QTableWidgetItem(tok.tipo_lexema))
-        page.table.setItem(row, 1, QTableWidgetItem(tok.lexema))
-        page.table.setItem(row, 2, QTableWidgetItem(str(tok.linea)))
-        page.table.setItem(row, 3, QTableWidgetItem(str(tok.columna)))
-    page.set_rows(len(tokens))
-
-
-def _fill_simbolos(page: TablePage, simbolos: List[Simbolos]):
-    page.table.setRowCount(len(simbolos))
-    for row, s in enumerate(simbolos):
-        page.table.setItem(row, 0, QTableWidgetItem(s.nombre))
-        page.table.setItem(row, 1, QTableWidgetItem(str(s.primera_linea)))
-        page.table.setItem(row, 2, QTableWidgetItem(str(s.contador)))
-    page.set_rows(len(simbolos))
-
-
-def _fill_errores(page: TablePage, errores: List[ErrorLexico]):
-    page.table.setRowCount(len(errores))
-    for row, e in enumerate(errores):
-        page.table.setItem(row, 0, QTableWidgetItem(e.mensaje))
-        page.table.setItem(row, 1, QTableWidgetItem(e.lexema))
-        page.table.setItem(row, 2, QTableWidgetItem(str(e.linea)))
-        page.table.setItem(row, 3, QTableWidgetItem(str(e.columna)))
-    page.set_rows(len(errores))
-
-
-# --------------------------------------------------------------------------- #
-#  Ventana principal
-# --------------------------------------------------------------------------- #
-class LexerWindow(QDialog):
+class LexerWindow(ResultsWindow):
     """
-    Se usa como un diálogo modal:
-
-        LexerWindow(self, lexer.reporte()).exec()
-
     ``reporte`` puede ser un dict, una tupla/lista de 3 listas
     (tokens, simbolos, errores) o un objeto con esos atributos.
     También se puede construir pasando las listas directamente:
 
         LexerWindow(self, tokens=tokens, simbolos=simbolos, errores=errores)
 
-    Cualquiera de las listas puede venir vacía sin problema: esa pestaña
-    simplemente muestra un mensaje en lugar de una tabla en blanco.
-
-    Navegación entre pestañas: clic en "Tokens/Simbolos/Errores" o con las
-    flechas ←/→ del teclado.
-
-    El botón "Siguiente" NO tiene relación con las pestañas: cierra el
-    diálogo (accept()) para que el código que lo invocó continúe con el
-    siguiente paso del pipeline (p. ej. lanzar el análisis semántico).
+    Cualquiera de las listas puede venir vacía: esa pestaña muestra un mensaje
+    en lugar de una tabla en blanco.
     """
 
     def __init__(
@@ -335,7 +83,7 @@ class LexerWindow(QDialog):
         errores: List[ErrorLexico] = None,
         colors: dict = None,
     ):
-        super().__init__(parent)
+        super().__init__(parent, title="Pythonizer — Lexer", colors=colors, footer_text="Siguiente")
 
         if tokens is None and simbolos is None and errores is None:
             tokens, simbolos, errores = _parse_reporte(reporte)
@@ -344,229 +92,31 @@ class LexerWindow(QDialog):
             simbolos = list(simbolos or [])
             errores = list(errores or [])
 
-        # Colores: se leen (solo lectura) de la misma configuración que usa la
-        # ventana principal (QSettings "Artesanos Digitales" / "Pythonizer").
-        # Esta ventana no los guarda ni ofrece cambiarlos.
-        self.colors = with_defaults(colors) if colors else AppSettings().get_colors()
-
-        # Ventana normal del sistema: marco, barra de título, doble clic en la
-        # barra para maximizar, botones de minimizar/maximizar/cerrar y
-        # redimensionable por los bordes.
-        self.setWindowTitle("Pythonizer — Lexer")
-        self.setWindowFlags(
-            Qt.WindowType.Window
-            | Qt.WindowType.WindowTitleHint
-            | Qt.WindowType.WindowSystemMenuHint
-            | Qt.WindowType.WindowMinMaxButtonsHint
-            | Qt.WindowType.WindowCloseButtonHint
-        )
-        self.setSizeGripEnabled(True)
-        self.resize(640, 480)
-        self.setMinimumSize(480, 360)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-
-        # ---- Barra de pestañas ---------------------------------------------
-        tab_wrap = QFrame(self)
-        tab_wrap.setObjectName("tabWrap")
-        tab_wrap.setFixedHeight(48)
-        tab_wrap_layout = QVBoxLayout(tab_wrap)
-        tab_wrap_layout.setContentsMargins(20, 10, 20, 0)
-        self.tabbar = TabBar(["Tokens", "Simbolos", "Errores"], tab_wrap)
-        self.tabbar.set_on_change(self._go_to_tab)
-        tab_wrap_layout.addWidget(self.tabbar)
-        outer.addWidget(tab_wrap)
-
-        # ---- Área de trabajo (tablas deslizantes) ---------------------------
-        workspace = QFrame(self)
-        workspace.setObjectName("workspace")
-        ws_layout = QVBoxLayout(workspace)
-        ws_layout.setContentsMargins(20, 16, 20, 16)
-
-        self.stack = SlidingContainer(workspace)
         self.page_tokens = TablePage(
             ["Token", "Lexema", "Línea", "Columna"], "No se generaron tokens.")
         self.page_simbolos = TablePage(
             ["Nombre", "Primera línea", "No. apariciones"], "No hay símbolos en la tabla.")
         self.page_errores = TablePage(
             ["Mensaje", "Lexema", "Línea", "Columna"], "No se encontraron errores léxicos.")
-        for page in (self.page_tokens, self.page_simbolos, self.page_errores):
-            self.stack.add_page(page)
-        ws_layout.addWidget(self.stack)
-        outer.addWidget(workspace, stretch=1)
-
-        # ---- Pie: botón Siguiente -------------------------------------------
-        footer = QFrame(self)
-        footer.setObjectName("footer")
-        footer.setFixedHeight(60)
-        footer_layout = QHBoxLayout(footer)
-        footer_layout.setContentsMargins(20, 0, 20, 16)
-        footer_layout.addStretch()
-        self.btn_next = QPushButton("Siguiente")
-        self.btn_next.setObjectName("nextBtn")
-        self.btn_next.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_next.setFixedHeight(34)
-        self.btn_next.setMinimumWidth(110)
-        self.btn_next.clicked.connect(self._on_next_clicked)
-        footer_layout.addWidget(self.btn_next)
-        outer.addWidget(footer)
+        self.set_pages([
+            ("Tokens", self.page_tokens),
+            ("Simbolos", self.page_simbolos),
+            ("Errores", self.page_errores),
+        ])
 
         self.set_data(tokens, simbolos, errores)
-        self._apply_colors()
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        QApplication.instance().installEventFilter(self)
 
-    # ---------------------------------------------------------------- datos
     def set_data(self, tokens: List[Token], simbolos: List[Simbolos], errores: List[ErrorLexico]):
-        _fill_tokens(self.page_tokens, tokens or [])
-        _fill_simbolos(self.page_simbolos, simbolos or [])
-        _fill_errores(self.page_errores, errores or [])
+        self.page_tokens.fill(
+            (t.tipo_lexema, t.lexema, t.linea, t.columna) for t in tokens or [])
+        self.page_simbolos.fill(
+            (s.nombre, s.primera_linea, s.contador) for s in simbolos or [])
+        self.page_errores.fill(
+            (e.mensaje, e.lexema, e.linea, e.columna) for e in errores or [])
 
-    # ------------------------------------------------------------ navegación
-    def _go_to_tab(self, index: int):
-        self.stack.go_to(index)
-
-    def _navigate(self, delta: int):
-        """Mueve la pestaña activa con las flechas del teclado (←/→)."""
-        nxt = self.tabbar._current + delta
-        if 0 <= nxt < 3:
-            self.tabbar.set_index(nxt)
-            self.stack.go_to(nxt)
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Left:
-            self._navigate(-1)
-        elif event.key() == Qt.Key.Key_Right:
-            self._navigate(1)
-        else:
-            super().keyPressEvent(event)
-
-    def eventFilter(self, obj, event):
-        # Las tablas capturan las flechas para moverse entre celdas; las
-        # interceptamos aquí primero para que sigan cambiando de pestaña.
-        if (
-            event.type() == QEvent.Type.KeyPress
-            and self.isActiveWindow()
-            and event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right)
-        ):
-            self._navigate(-1 if event.key() == Qt.Key.Key_Left else 1)
-            return True
-        return super().eventFilter(obj, event)
-
-    def _on_next_clicked(self):
+    def on_footer_clicked(self):
         QMessageBox.information(self, "Siguiente", "Aquí se avanzaría a la siguiente etapa del pipeline (p. ej. análisis semántico).")
-        # No tiene relación con las pestañas: cierra el diálogo indicando
-        # que el usuario quiere avanzar (p. ej. a análisis semántico).
         self.accept()
-
-    def done(self, result):
-        QApplication.instance().removeEventFilter(self)
-        super().done(result)
-
-    # -------------------------------------------------------------- colores
-    def _apply_colors(self):
-        self.setStyleSheet(build_results_stylesheet(self.colors, "LexerWindow"))
-
-
-# --------------------------------------------------------------------------- #
-#  Hoja de estilos compartida
-# --------------------------------------------------------------------------- #
-def build_results_stylesheet(c: dict, root: str) -> str:
-    """Hoja de estilos compartida por las ventanas de resultados
-    (LexerWindow y GramaticaWindow). ``root`` es el nombre de la clase raíz."""
-    text = c['text_color']
-    table_bg = c['table_bg']
-    # filas alternas y cabecera: un tono apenas distinto al fondo de la tabla
-    # (más oscuro si es claro, más claro si es oscuro), así no dependen del sistema.
-    alt_bg = tint(table_bg, 2)
-    header_bg = c['sidebar_bg'] if c['sidebar_bg'] != table_bg else tint(table_bg, 3)
-    line = border_for(table_bg)
-    muted = MUTED_TEXT if not is_dark(c['sidebar_bg']) else rgba(text, 0.6)
-    return f"""
-        {root} {{
-            background-color: {c['workspace_bg']};
-        }}
-        #tabWrap {{
-            background-color: {c['sidebar_bg']};
-            border-bottom: 1px solid {border_for(c['sidebar_bg'])};
-        }}
-        #workspace {{
-            background-color: {c['workspace_bg']};
-        }}
-        #footer {{
-            background-color: {c['workspace_bg']};
-        }}
-        QPushButton#tabButton {{
-            background: transparent;
-            border: none;
-            color: {muted};
-            font-size: 11px;
-            padding: 4px 2px;
-            min-height: 0;
-        }}
-        QPushButton#tabButton:hover {{
-            color: {text};
-        }}
-        QPushButton#tabButton:checked {{
-            color: {text};
-        }}
-        #tabUnderline {{
-            background-color: {ACCENT};
-        }}
-        QPushButton#nextBtn {{
-            background-color: {c['button_bg']};
-            color: {text};
-            border: 1px solid rgba(0, 0, 0, 25);
-            border-radius: 2px;
-            padding: 0 18px;
-            font-size: 13px;
-        }}
-        QPushButton#nextBtn:hover {{
-            background-color: {tint(c['button_bg'], 10)};
-        }}
-        QTableWidget {{
-            background-color: {table_bg};
-            alternate-background-color: {alt_bg};
-            color: {text};
-            gridline-color: {line};
-            border: 1px solid {line};
-            font-size: 13px;
-            outline: 0;
-        }}
-        QTableWidget::item {{
-            color: {text};
-            padding: 2px 6px;
-        }}
-        QTableWidget::item:selected,
-        QTableWidget::item:selected:active,
-        QTableWidget::item:selected:!active {{
-            background-color: {c['selection_bg']};
-            color: {text};
-        }}
-        QHeaderView::section {{
-            background-color: {header_bg};
-            color: {text};
-            border: none;
-            border-right: 1px solid {line};
-            border-bottom: 1px solid {line};
-            padding: 5px 8px;
-            font-size: 12px;
-            font-weight: 600;
-        }}
-        QTableCornerButton::section {{
-            background-color: {header_bg};
-            border: none;
-        }}
-        QLabel#emptyState {{
-            color: {rgba(text, 0.6)};
-            font-size: 13px;
-            font-style: italic;
-        }}
-        {scrollbar_qss(text)}
-        {controls_qss(c)}
-    """
 
 
 # --------------------------------------------------------------------------- #

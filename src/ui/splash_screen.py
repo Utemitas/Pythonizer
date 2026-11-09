@@ -43,8 +43,8 @@ BIG_WIDTH = 24.0 * LOGO_SCALE           # grosor de cada mitad del logo
 # Línea de tiempo (ms)
 T_LEAVE = ((450, 1650), (550, 1750))    # azul, amarilla: del primer cuadro a fuera de la pantalla
 T_CUP_OUT = (1650, 2300)
-T_ARRIVE = ((1850, 3350), (1950, 3450))  # azul, amarilla: regresan grandes
-T_SETTLE = (3400, 3800)                 # el cuerpo se ajusta a la forma exacta del logo
+T_ARRIVE = ((1850, 3800), (1950, 3800))  # azul, amarilla: regresan grandes y terminan siendo el logo
+ARRIVE_LOGO_FROM = 0.55                 # parte de la llegada desde la que el cuerpo toma la forma del logo
 T_TITLE = (3700, 4300)
 T_TOTAL = 5000
 
@@ -52,7 +52,7 @@ T_TOTAL = 5000
 # ---------------------------------------------------------------------- #
 # utilidades
 
-def _progress(t: float, span: tuple[int, int]) -> float:
+def _progress(t: float, span: tuple[float, float]) -> float:
     a, b = span
     return min(1.0, max(0.0, (t - a) / (b - a)))
 
@@ -132,8 +132,7 @@ def _body(track: _Track, head: float, length: float, profile, wave_amp: float, w
     """Contorno de una serpiente cuya cabeza está en la posición ``head`` del
     camino y cuyo cuerpo ocupa los ``length`` anteriores. La ondulación está
     fija en el camino, así el cuerpo "pasa" por las curvas como al reptar.
-    Devuelve (contorno: lado izq. cola→cabeza + lado der. cabeza→cola, ojo,
-    línea central)."""
+    Devuelve (contorno: lado izq. cola→cabeza + lado der. cabeza→cola, ojo)."""
     spine = []
     for i in range(SIDE_POINTS):
         s = i / (SIDE_POINTS - 1)
@@ -157,7 +156,7 @@ def _body(track: _Track, head: float, length: float, profile, wave_amp: float, w
 
     k = int((SIDE_POINTS - 1) * 0.88)
     eye = _lerp(centers[k], left[k], 0.3)
-    return left + right[::-1], eye, centers
+    return left + right[::-1], eye
 
 
 def _big_profile_for(length: float):
@@ -372,7 +371,7 @@ class SplashScreen(QWidget):
         # contornos exactos del logo, emparejados con la serpiente grande ya en reposo
         self._targets = []
         for (track, length), shape in zip(self._big, self._shapes):
-            rest, _, _ = _body(track, track.length, length, _big_profile_for(length), 0.0, 1.0)
+            rest, _ = _body(track, track.length, length, _big_profile_for(length), 0.0, 1.0)
             self._targets.append(_logo_target(shape, rest))
 
         self._t = 0.0
@@ -433,6 +432,7 @@ class SplashScreen(QWidget):
         body = QPainterPath()
         body.addPolygon(QPolygonF(outline))
         body.closeSubpath()
+        body.setFillRule(Qt.FillRule.WindingFill)  # sin huecos si el borde interno se dobla en una vuelta
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(color))
         p.drawPath(body)
@@ -449,10 +449,14 @@ class SplashScreen(QWidget):
             self._fill_snake(p, outline, eye, snake.eye_r, color)
 
     def _paint_big_snakes(self, p: QPainter, t: float):
-        settle = _ease_in_out(_progress(t, T_SETTLE))
-        if settle >= 1:
-            # final: el logo exacto (las curvas del SVG, no el polígono)
-            for shape, color in zip(self._shapes, (LOGO_BLUE, LOGO_YELLOW)):
+        for idx, ((track, length), shape) in enumerate(zip(self._big, self._shapes)):
+            k = _progress(t, T_ARRIVE[idx])
+            if k <= 0:
+                continue
+            color = LOGO_BLUE if idx == 0 else LOGO_YELLOW
+
+            if k >= 1:
+                # final: el logo exacto (las curvas del SVG, no el polígono)
                 p.save()
                 p.translate(_to_scene(QPointF(0, 0)))
                 p.scale(LOGO_SCALE, LOGO_SCALE)
@@ -462,40 +466,18 @@ class SplashScreen(QWidget):
                 p.setBrush(BG)
                 p.drawEllipse(shape.eye_center, shape.eye_radius, shape.eye_radius)
                 p.restore()
-            return
-
-        for idx, ((track, length), shape) in enumerate(zip(self._big, self._shapes)):
-            k = _progress(t, T_ARRIVE[idx])
-            if k <= 0:
                 continue
+
             travel = _ease_out(k)
             head = track.length * travel   # al empezar todo el cuerpo está fuera de pantalla
             wave = 7.0 * (1 - travel) ** 1.5  # ondula al llegar y se estira al acomodarse
-            outline, eye, centers = _body(track, head, length, _big_profile_for(length), wave, 80)
-            color = LOGO_BLUE if idx == 0 else LOGO_YELLOW
-            eye_r = shape.eye_radius * LOGO_SCALE
+            outline, eye = _body(track, head, length, _big_profile_for(length), wave, 80)
 
-            if settle <= 0:
-                # grosor constante: un trazo con puntas redondas sobre la línea
-                # central da bordes limpios incluso en las vueltas cerradas
-                spine = QPainterPath(centers[0])
-                for c in centers[1:]:
-                    spine.lineTo(c)
-                pen = QPen(QColor(color), BIG_WIDTH)
-                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                p.setPen(pen)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawPath(spine)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(BG)
-                p.drawEllipse(eye, eye_r, eye_r)
-                continue
-
-            # se ajusta del tubo a la forma exacta de su mitad del logo
-            outline = [_lerp(a, b, settle) for a, b in zip(outline, self._targets[idx])]
-            eye = _lerp(eye, _to_scene(shape.eye_center), settle)
-            self._fill_snake(p, outline, eye, eye_r, color)
+            # toma la forma del logo mientras llega: cuando se detiene, ya lo es
+            logo = _ease_in_out(_progress(k, (ARRIVE_LOGO_FROM, 1.0)))
+            outline = [_lerp(a, b, logo) for a, b in zip(outline, self._targets[idx])]
+            eye = _lerp(eye, _to_scene(shape.eye_center), logo)
+            self._fill_snake(p, outline, eye, shape.eye_radius * LOGO_SCALE, color)
 
     def _paint_cup(self, p: QPainter, t: float):
         k = _ease_in_out(_progress(t, T_CUP_OUT))

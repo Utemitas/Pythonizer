@@ -1005,8 +1005,19 @@ void yyerror(const char *mensaje) {
 int main(int argc, char **argv) {
     int abortado;
 
+    /* Solo Flex: lee el archivo completo sin que un error sintactico lo detenga. */
+    if (argc == 3 && strcmp(argv[1], "--solo-lexer") == 0) {
+        if (!iniciarLexer(argv[2])) {
+            fprintf(stderr, "No se pudo abrir el archivo de entrada o crear los archivos de salida\n");
+            return 1;
+        }
+        while (yylex() != 0) { }
+        finalizarLexer();
+        return 0;
+    }
+
     if (argc < 2) {
-        fprintf(stderr, "Uso: %s <archivo.java>\n", argv[0]);
+        fprintf(stderr, "Uso: %s [--solo-lexer] <archivo.java>\n", argv[0]);
         return 1;
     }
 

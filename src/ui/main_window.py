@@ -1,7 +1,7 @@
 import os
 import tempfile
 from PyQt6.QtWidgets import (
-    QMainWindow, QSplitter, QTabWidget, QToolButton,
+    QApplication, QMainWindow, QSplitter, QTabWidget, QToolButton,
     QFileDialog, QMessageBox, QDialog, QLabel
 )
 from PyQt6.QtCore import Qt, QSize, QPoint, QPointF, QRectF
@@ -10,7 +10,7 @@ from PyQt6.QtGui import (
 )
 
 from ui.explorer_panel import ExplorerPanel, icono_para_archivo
-from ui.editor_widget import CodeEditor
+from ui.editor_widget import CodeEditor, Diagnostico
 from ui.logo import python_logo_path, LOGO_SIZE
 from ui.settings import (
     AppSettings, with_defaults, rgba, tint, is_dark, border_for, controls_qss,
@@ -25,6 +25,9 @@ from ui.palette_panel import PalettePanel
 from ui.coleccion_window import ColeccionWindow
 from ui.tabla_analisis_window import TablaAnalisisWindow
 from ui.analisis_sintactico_window import AnalisisSintacticoWindow
+from ui.flex_bison_window import FlexWindow, BisonWindow, diagnosticos
+from ui.results_window import ResultsWindow
+from anaFlexBison.ejecutor import analizar as analizar_flex_bison, ErrorFlexBison
 from anaSIN.Coleccion_Canonica.coleccioncanonica import ColeccionCanonica
 from anaSIN.Tabla_Analisis.tabla_analisis import TablaAnalisis
 from anaSIN.gramatica import Gramatica
@@ -128,13 +131,13 @@ class MainWindow(QMainWindow):
         self.resize(1300, 850)
 
         self._open_tabs: dict[str, int] = {}  # path -> tab index
-        self._results_window: LexerWindow | GramaticaWindow | None = None
+        self._results_window: ResultsWindow | None = None
         self.settings = AppSettings()
         self.colors = self.settings.get_colors()
         self.lexer = Lexer()
 
         self._build_ui()
-        self.palette = PalettePanel(self)  # panel flotante para gramáticas (F5 sobre .txt)
+        self.palette = PalettePanel(self)  # panel flotante de F5: qué análisis correr
         self._build_menus()
         self._build_run_button()
         self.apply_theme(self.colors)
@@ -312,23 +315,48 @@ class MainWindow(QMainWindow):
             self._run_grammar(editor.toPlainText())
             return
 
+        self._run_java(editor, os.path.basename(path))
+
+    def _run_java(self, editor: CodeEditor, programa: str) -> None:
+        """F5 sobre un .java: abre el panel flotante para elegir el analizador."""
+        self.palette.open_menu({
+            "Lexer": lambda: self._show_lexer(editor),
+            "Lexer con Flex": lambda: self._show_flex_bison(editor, programa, FlexWindow),
+            "Gramática con Bison": lambda: self._show_flex_bison(editor, programa, BisonWindow),
+        })
+
+    @staticmethod
+    def _marcar_errores_lexicos(editor: CodeEditor, errores) -> None:
+        editor.set_diagnostics(
+            Diagnostico(e.linea, e.columna, f"{e.mensaje}: {e.lexema}", len(e.lexema))
+            for e in errores
+        )
+
+    def _show_lexer(self, editor: CodeEditor) -> None:
         try:
             window = self._build_lexer_window(editor.toPlainText())
         except Exception as e:  # que un error del análisis no tumbe la aplicación
             QMessageBox.critical(self, "Error al analizar", f"{type(e).__name__}: {e}")
             return
-
-        if window is None:  # hubo error y ya se avisó al usuario
-            return
-        self._results_window = window
-        window.show()
-        window.raise_()
-        window.activateWindow()
+        self._marcar_errores_lexicos(editor, self.lexer.tablaErrores)
+        self._mostrar_resultado(window)
 
     def _build_lexer_window(self, code: str) -> LexerWindow:
         self.lexer._reiniciar()
         self.lexer.lexerFuente(code)
         return LexerWindow(None, self.lexer.reporte())
+
+    def _show_flex_bison(self, editor: CodeEditor, programa: str, ventana) -> None:
+        try:
+            resultado = analizar_flex_bison(editor.toPlainText(), solo_lexer=ventana is FlexWindow)
+        except ErrorFlexBison as e:
+            QMessageBox.critical(self, "Error con Flex/Bison", str(e))
+            return
+        except Exception as e:  # que un error del análisis no tumbe la aplicación
+            QMessageBox.critical(self, "Error al analizar", f"{type(e).__name__}: {e}")
+            return
+        editor.set_diagnostics(diagnosticos(resultado))
+        self._mostrar_resultado(ventana(None, resultado, programa))
 
     def _run_grammar(self, text: str) -> None:
         """F5 sobre un .txt: abre el panel flotante para elegir qué mostrar.
@@ -500,7 +528,8 @@ class MainWindow(QMainWindow):
         for i in range(self.tabs.count()):
             tab = self.tabs.widget(i)
             if tab.property("file_path") == path:
-                self._run_analisis_sintactico(gramatica, tab.toPlainText(), os.path.basename(path))
+                self._run_analisis_sintactico(
+                    gramatica, tab.toPlainText(), os.path.basename(path), tab)
                 return
 
     def _elegir_programa(self, gramatica, carpeta: str) -> None:
@@ -516,9 +545,24 @@ class MainWindow(QMainWindow):
             return
         self._run_analisis_sintactico(gramatica, code, os.path.basename(path))
 
-    def _run_analisis_sintactico(self, gramatica, code: str, programa: str) -> None:
+    @staticmethod
+    def _token_del_error(analizador):
+        """Token donde se detuvo el análisis LR: el último registro de la traza
+        dice cuánta entrada faltaba. Si era el "$", se usa el último token real."""
+        if not analizador.hist_entrada:
+            return None
+        tira = analizador.tiraTokens
+        total = len(tira) if tira and tira[-1] == "$" else len(tira) + 1
+        indice = total - len(analizador.hist_entrada[-1])
+        reales = [token for token in tira[:indice + 1] if token != "$"]
+        return reales[-1] if reales else None
+
+    def _run_analisis_sintactico(self, gramatica, code: str, programa: str,
+                                 editor: "CodeEditor | None" = None) -> None:
         lexer = Lexer()
         tokens = lexer.lexerFuente(code)
+        if editor is not None:
+            self._marcar_errores_lexicos(editor, lexer.tablaErrores)
         if lexer.tablaErrores:
             QMessageBox.warning(
                 self, "Errores léxicos",
@@ -541,6 +585,11 @@ class MainWindow(QMainWindow):
             aceptada, mensaje = analizador.analizar(mostrar=False), ""
         except SyntaxError as e:
             aceptada, mensaje = False, str(e)
+            token = self._token_del_error(analizador)
+            if editor is not None and token is not None:
+                editor.set_diagnostics([
+                    Diagnostico(token.linea, token.columna, mensaje, len(token.lexema))
+                ])
         except Exception as e:
             QMessageBox.critical(
                 self, "Error en el análisis sintáctico", f"{type(e).__name__}: {e}")
@@ -673,6 +722,10 @@ class MainWindow(QMainWindow):
         current_folder = self.explorer.current_root_folder()
         self.settings.set_last_folder(current_folder)
         self.settings.sync()
+        # las ventanas de resultados no tienen padre: sin esto seguirían abiertas
+        for ventana in QApplication.topLevelWidgets():
+            if ventana is not self:
+                ventana.close()
         super().closeEvent(event)
 
     # ------------------------------------------------------------------ #

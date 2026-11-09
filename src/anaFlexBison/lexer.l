@@ -28,6 +28,7 @@ void insertar(ElementoTSimb **tSimb, ElementoTSimb *nuevo);
 ElementoTSimb *buscar(ElementoTSimb *tSimb, char nombre[]);
 void imprimir(ElementoTSimb *tSimb);
 void actualizarPosicion(int longitud);
+static int contarCaracteres(const char *texto, int longitud);
 int iniciarLexer(const char *archivo);
 void finalizarLexer(void);
 
@@ -47,12 +48,16 @@ HEX_DIGITO                      [0-9a-fA-F]
 BIN_DIGITOS                     [0-1](_*[0-1])*
 
 LETRA                           [a-zA-Z]
-INICIO_ID                       ({LETRA}|_|\$)
-RESTO_ID                        ({LETRA}|{DIGITO}|_|\$)
+/* Java permite letras de cualquier idioma. Flex lee bytes, asi que se describen
+   en UTF-8; se dejan fuera simbolos como el signo de interrogacion invertido. */
+LETRA_UNICODE                   (\xC3[\x80-\x96\x98-\xB6\xB8-\xBF]|[\xC4-\xDF][\x80-\xBF]|[\xE0\xE1\xE4-\xED][\x80-\xBF]{2}|\xE3[\x81-\xBF][\x80-\xBF]|\xF0[\x90-\x9E\xA0-\xBF][\x80-\xBF]{2})
+CARACTER_UTF8                   ([\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3})
+INICIO_ID                       ({LETRA}|{LETRA_UNICODE}|_|\$)
+RESTO_ID                        ({LETRA}|{LETRA_UNICODE}|{DIGITO}|_|\$)
 ID                              {INICIO_ID}{RESTO_ID}*
 
 ENTERO_DECIMAL                  (0|[1-9](_*{DIGITO})*)
-ENTERO_HEX                      (0(x|X){HEX_DIGITO}+)
+ENTERO_HEX                      (0(x|X){HEX_DIGITO}(_*{HEX_DIGITO})*)
 ENTERO_OCT                      (0(_*[0-7])+)
 ENTERO_BIN                      (0(b|B){BIN_DIGITOS})
 NINT                            ({ENTERO_DECIMAL}|{ENTERO_HEX}|{ENTERO_OCT}|{ENTERO_BIN})
@@ -66,8 +71,8 @@ HEX_DOUBLE                      (0(X|x))(({HEX_DIGITO}\.{HEX_DIGITO}?)|{HEX_DIGI
 NDOUBLE                         ({PARTE_CON_PUNTO}{EXPONENTE}?(D|d)?)|({DIGITO}+{EXPONENTE}(d|D)?)|({HEX_DOUBLE})
 NFLOAT                          ({PARTE_CON_PUNTO}{EXPONENTE}?(F|f))|({DIGITO}+{EXPONENTE}(f|F)?)|({HEX_FLOAT})
 
-CADENA                          \"([^\"\\]|\\.)*\"
-CARACTER                        \'([^\'\\]|\\.)\'
+CADENA                          \"([^\"\\\n]|\\.)*\"
+CARACTER                        \'([^\'\\\n]|{CARACTER_UTF8}|\\u+{HEX_DIGITO}{4}|\\[0-7]{1,3}|\\.)\'
 
 %%
 
@@ -85,7 +90,7 @@ CARACTER                        \'([^\'\\]|\\.)\'
                             }
                         }
                         if (ultimoSalto != -1) {
-                            numColumna = yyleng - ultimoSalto;
+                            numColumna = contarCaracteres(yytext + ultimoSalto + 1, yyleng - ultimoSalto - 1) + 1;
                         }
                     }
 
@@ -276,6 +281,7 @@ CARACTER                        \'([^\'\\]|\\.)\'
 "@"                 { escribirTiraTokens("@"); return '@'; }
 
     /*  Cualquier caracter no reconocido -> error lexico (no se envia al parser) */
+{CARACTER_UTF8}     { escribirError(); }
 .                   { escribirError(); }
 
 <<EOF>>             { yylloc.first_line = yylloc.last_line = numLinea;
@@ -295,8 +301,10 @@ int iniciarLexer(const char *archivo) {
     if (yyin == NULL || tiraTokens == NULL || errores == NULL || tablaSimbolos == NULL)
         return 0;
 
-    fprintf(tiraTokens, "%-10s%-10s%-30s%-30s\n", "No linea", "Columna", "lexema", "token");
-    fprintf(errores, "%-10s%-10s%-30s\n", "No linea", "Columna", "Descripcion");
+    /* Columnas separadas por tabulador: la interfaz las lee sin confundirse
+       con lexemas largos o cadenas que tengan varios espacios. */
+    fprintf(tiraTokens, "%-10s\t%-10s\t%-30s\t%-30s\n", "No linea", "Columna", "lexema", "token");
+    fprintf(errores, "%-10s\t%-10s\t%-30s\n", "No linea", "Columna", "Descripcion");
     return 1;
 }
 
@@ -309,14 +317,14 @@ void finalizarLexer(void) {
 }
 
 void escribirTiraTokens(char token[]) {
-    fprintf(tiraTokens, "%-10d%-10d%-30s%-30s\n", numLinea, colInicio, yytext, token);
+    fprintf(tiraTokens, "%-10d\t%-10d\t%-30s\t%-30s\n", numLinea, colInicio, yytext, token);
 }
 
 void escribirError() {
     char msg[300];
     totalErroresLexicos++;
     snprintf(msg, sizeof(msg), "Error lexico, simbolo '%s' no definido", yytext);
-    fprintf(errores, "%-10d%-10d%-40s\n", numLinea, colInicio, msg);
+    fprintf(errores, "%-10d\t%-10d\t%-40s\n", numLinea, colInicio, msg);
 }
 
 void insertar(ElementoTSimb **tSimb, ElementoTSimb *nuevo) {
@@ -338,16 +346,26 @@ ElementoTSimb * buscar(ElementoTSimb *tSimb, char nombre[]) {
 
 void imprimir(ElementoTSimb *tSimb) {
     fprintf(tablaSimbolos, "Tabla de simbolos\n");
-    fprintf(tablaSimbolos, "%-20s%-15s%-10s\n", "Lexema", "PrimeraLinea", "Cantidad");
+    fprintf(tablaSimbolos, "%-20s\t%-15s\t%-10s\n", "Lexema", "PrimeraLinea", "Cantidad");
     while (tSimb != NULL) {
-        fprintf(tablaSimbolos, "%-20s%-15d%-10d\n", tSimb->nombre, tSimb->primeraLinea, tSimb->contador);
+        fprintf(tablaSimbolos, "%-20s\t%-15d\t%-10d\n", tSimb->nombre, tSimb->primeraLinea, tSimb->contador);
         tSimb = tSimb->sig;
     }
 }
 
+/* yyleng cuenta bytes; las columnas se cuentan en caracteres. */
+static int contarCaracteres(const char *texto, int longitud) {
+    int i;
+    int caracteres = 0;
+    for (i = 0; i < longitud; i++) {
+        if ((texto[i] & 0xC0) != 0x80) caracteres++;
+    }
+    return caracteres;
+}
+
 void actualizarPosicion(int longitud) {
     colInicio = numColumna;
-    numColumna += longitud;
+    numColumna += contarCaracteres(yytext, longitud);
     yylloc.first_line = yylloc.last_line = numLinea;
     yylloc.first_column = colInicio;
     yylloc.last_column = numColumna;
