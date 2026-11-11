@@ -106,7 +106,8 @@ class AnaSinLR:
                     raise SyntaxError(
                         "No existe transición Ir_a("
                         f"{estado_anterior}, {produccion.izquierda}) "
-                        f"al reducir {produccion}."
+                            f"al reducir {produccion}. "
+                            f"{self._mensaje_simbolos_esperados(estado_anterior)}"
                     )
 
                 self.pila.extend((produccion.izquierda, destino))
@@ -123,8 +124,24 @@ class AnaSinLR:
                 self.mostrar_traza()
             raise SyntaxError(
                 f"Error sintáctico en el token {simbolo!r}, "
-                f"estado {estado}; acción: {accion!r}."
+                f"estado {estado}; acción: {accion!r}. "
+                f"{self._mensaje_simbolos_esperados(estado)}"
             )
+
+
+    def _mensaje_simbolos_esperados(self, estado):
+        esperados = [
+            terminal
+            for terminal in self.tablaAS.columnas_terminales
+            if self.tablaAS.obtener_accion(estado, terminal) != "error"
+        ]
+        if "$" in esperados:
+            esperados.remove("$")
+        if not esperados:
+            return "No se esperaba ningún símbolo en este estado."
+        if len(esperados) == 1:
+            return f"Se esperaba el símbolo: {esperados[0]}."
+        return "Se esperaban los símbolos: " + ", ".join(esperados) + "."
 
     def _registrar(self, entrada, puntero, accion):
         self.hist_pila.append(list(self.pila))

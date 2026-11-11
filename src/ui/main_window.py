@@ -25,6 +25,7 @@ from ui.palette_panel import PalettePanel
 from ui.coleccion_window import ColeccionWindow
 from ui.tabla_analisis_window import TablaAnalisisWindow
 from ui.analisis_sintactico_window import AnalisisSintacticoWindow
+from ui.analizador_sintactico_final_window import AnalizadorSintacticoFinalWindow
 from ui.flex_bison_window import FlexWindow, BisonWindow, diagnosticos
 from ui.results_window import ResultsWindow
 from anaFlexBison.ejecutor import analizar as analizar_flex_bison, ErrorFlexBison
@@ -323,6 +324,9 @@ class MainWindow(QMainWindow):
             "Lexer": lambda: self._show_lexer(editor),
             "Lexer con Flex": lambda: self._show_flex_bison(editor, programa, FlexWindow),
             "Gramática con Bison": lambda: self._show_flex_bison(editor, programa, BisonWindow),
+            "Analizador Sintáctico Final": lambda: self._show_analizador_sintactico_final(
+                editor, programa
+            ),
         })
 
     @staticmethod
@@ -357,6 +361,78 @@ class MainWindow(QMainWindow):
             return
         editor.set_diagnostics(diagnosticos(resultado))
         self._mostrar_resultado(ventana(None, resultado, programa))
+
+    def _show_analizador_sintactico_final(self, editor: CodeEditor, programa: str) -> None:
+        ruta_gramatica = os.path.join(
+            os.path.dirname(__file__), "..", "anaSIN", "Gramatica Java", "GramaticaJava.txt"
+        )
+        try:
+            gramatica = Gramatica()
+            gramatica.cargar_desde_txt(os.path.normpath(ruta_gramatica))
+            lexer = Lexer()
+            tokens = lexer.lexerFuente(editor.toPlainText())
+            self._marcar_errores_lexicos(editor, lexer.tablaErrores)
+
+            primeros = Primeros(gramatica)
+            primeros.calcular()
+            siguientes = Siguientes(gramatica, primeros)
+            siguientes.calcular()
+            coleccion = ColeccionCanonica(gramatica).construir()
+            tabla = TablaAnalisis(gramatica, coleccion, siguientes).construir()
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Error en el Analizador Sintáctico Final",
+                f"{type(e).__name__}: {e}",
+            )
+            return
+
+        analizador = None
+        aceptada = False
+        errores_sintacticos = []
+        try:
+            analizador = AnaSinLR(tokens, gramatica)
+            aceptada = analizador.analizar(mostrar=False)
+        except SyntaxError as e:
+            linea, columna = self._linea_token_error(analizador)
+            errores_sintacticos.append((linea, columna, str(e)))
+
+        if errores_sintacticos or lexer.tablaErrores:
+            aceptada = False
+        self._marcar_error_sintactico_final(
+            editor, errores_sintacticos, analizador, lexer.tablaErrores
+        )
+        self._mostrar_resultado(
+            AnalizadorSintacticoFinalWindow(
+                None,
+                tokens=tokens,
+                tabla=tabla,
+                analizador=analizador,
+                aceptada=aceptada,
+                errores_lexicos=lexer.tablaErrores,
+                errores_sintacticos=errores_sintacticos,
+                programa=programa,
+            )
+        )
+
+    @staticmethod
+    def _linea_token_error(analizador):
+        token = MainWindow._token_del_error(analizador) if analizador else None
+        return (token.linea, token.columna) if token else (0, 0)
+
+    @staticmethod
+    def _marcar_error_sintactico_final(editor, errores, analizador, errores_lexicos):
+        diagnosticos = [
+            Diagnostico(error.linea, error.columna, f"{error.mensaje}: {error.lexema}",
+                        len(error.lexema))
+            for error in errores_lexicos
+        ]
+        token = MainWindow._token_del_error(analizador) if errores else None
+        if token:
+            diagnosticos.append(
+                Diagnostico(token.linea, token.columna, errores[0][2], len(token.lexema))
+            )
+        if diagnosticos:
+            editor.set_diagnostics(diagnosticos)
 
     def _run_grammar(self, text: str) -> None:
         """F5 sobre un .txt: abre el panel flotante para elegir qué mostrar.

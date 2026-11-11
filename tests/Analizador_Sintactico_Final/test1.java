@@ -2,7 +2,7 @@ public class test1 {
     public static void main(String[] args) {
         System.out.println("Hello, World!");
         // This is a test file for demonstration purposes.
-        int num = 0
+        int num = 0;
         int a = 0, b = 1;
         float c = 2.5f, d = 3.5f;
         double e = 4.5, f = 5.5;

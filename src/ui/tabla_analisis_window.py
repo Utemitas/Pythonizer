@@ -15,11 +15,27 @@ Uso:
 """
 
 from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QAbstractItemView, QHeaderView
 
 from ui.results_window import ResultsWindow, TablePage
 from anaSIN.Tabla_Analisis.tabla_analisis import ERROR
 
 _CENTRO = Qt.AlignmentFlag.AlignCenter
+
+
+def _configurar_tabla_lr(page: TablePage, *, anchos: list[int]) -> None:
+    """Configura una tabla LR grande para que sus columnas no se compriman."""
+    tabla = page.table
+    tabla.setWordWrap(False)
+    tabla.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    tabla.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    tabla.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+    encabezado = tabla.horizontalHeader()
+    encabezado.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+    encabezado.setStretchLastSection(False)
+    for columna, ancho in enumerate(anchos):
+        encabezado.resizeSection(columna, ancho)
 
 
 def _texto_accion(tabla, estado, terminal) -> str:
@@ -38,7 +54,8 @@ def _texto_ir_a(tabla, estado, no_terminal) -> str:
 class TablaAnalisisWindow(ResultsWindow):
     def __init__(self, parent=None, tabla=None, *, colors: dict = None):
         super().__init__(
-            parent, title="Pythonizer — Tabla de análisis", colors=colors, size=(760, 520))
+            parent, title="Pythonizer — Tabla de análisis", colors=colors,
+            size=(1200, 720), min_size=(760, 480))
 
         terminales = tabla.columnas_terminales if tabla else []
         no_terminales = tabla.columnas_no_terminales if tabla else []
@@ -46,12 +63,23 @@ class TablaAnalisisWindow(ResultsWindow):
 
         self.page_acciones = TablePage(["Estado"] + terminales, vacio)
         self.page_ir_a = TablePage(["Estado"] + no_terminales, vacio)
+        _configurar_tabla_lr(
+            self.page_acciones,
+            anchos=[68] + [max(72, min(120, len(terminal) * 9 + 20))
+                           for terminal in terminales],
+        )
+        _configurar_tabla_lr(
+            self.page_ir_a,
+            anchos=[68] + [max(90, min(170, len(no_terminal) * 8 + 24))
+                           for no_terminal in no_terminales],
+        )
         paginas = [("Acciones", self.page_acciones), ("Ir_a", self.page_ir_a)]
 
         # "Conflictos" solo existe cuando la gramática no es SLR(1).
         if tabla and tabla.conflictos:
             self.page_conflictos = TablePage(
                 ["Estado", "Símbolo", "Acciones en conflicto"], "No hay conflictos.")
+            _configurar_tabla_lr(self.page_conflictos, anchos=[68, 120, 180])
             paginas.append(("Conflictos", self.page_conflictos))
 
         self.set_pages(paginas)
