@@ -1,10 +1,7 @@
-Comp PaqOp Imps Imp ListDecTipo DecTipo Ident Nombre ListNom TipoPrim Tipo Dims TipoVar Mods Mod DefTipo ExtOp ExtIntOp ImplOp ConstEnum CuerpoCl ListMiem Miembro CuerpoMet ThrowsOp ListParamOp ListParam Param Bloque ListSentB SentB DeclVarL ListDecl Decl Inic InicArr ListInic Sent SentCer SentAb SentSim CabFor ForInit ForUpd ExpOp SentSwitch GpsSwitch GpSwitch EtqSwitch SentTry ListCatch Catch ClFinally ListExp ArgsOp Exp Asig OpAsig Izq Lambda CuerpoLam ExpCond ExpOrLog ExpAndLog ExpOrBit ExpXor ExpAndBit ExpIgual ExpRel ExpDesp ExpAdit ExpMult ExpUn Conv ExpPost Prim Lit AccCampo AccArr LlamMet LlamSal FlujoSal MetSal MetScan EntStd RefMet NuevoObj NuevoArr ListDimExp
-package import class interface enum extends implements throws throw try catch finally if else while do for switch case default return break continue new this void var instanceof true false null byte short int long char float double boolean String Scanner System out in print println printf next nextLine nextInt nextLong nextShort nextByte nextFloat nextDouble nextBoolean nextBigInteger nextBigDecimal args public protected private abstract static final synchronized native strictfp transient volatile id nint nlong nfloat ndouble cadena caracter + - * / % ++ -- ! ~ == != < > <= >= && or_log & or_bit ^ << >> >>> = += -= *= /= %= &= or_asig ^= <<= >>= >>>= ? : :: flecha ... . , ; ( ) [ ] { }
+Comp ListDecTipo DecTipo Ident Nombre ListNom TipoPrim Tipo Dims TipoVar Mods Mod DefTipo ExtOp ExtIntOp ImplOp ConstEnum CuerpoCl ListMiem Miembro CuerpoMet ThrowsOp ListParamOp ListParam Param Bloque ListSentB SentB DeclVarL ListDecl Decl Inic InicArr ListInic Sent SentCer SentAb SentSim CabFor ForInit ForUpd ExpOp SentSwitch GpsSwitch GpSwitch EtqSwitch SentTry ListCatch Catch ClFinally ListExp ArgsOp Exp Asig OpAsig Izq Lambda CuerpoLam ExpCond ExpOrLog ExpAndLog ExpOrBit ExpXor ExpAndBit ExpIgual ExpRel ExpDesp ExpAdit ExpMult ExpUn Conv ExpPost Prim Lit AccCampo AccArr LlamMet LlamSal FlujoSal MetSal MetScan EntStd RefMet NuevoObj NuevoArr ListDimExp
+class interface enum extends implements throws throw try catch finally if else while do for switch case default return break continue new this void var instanceof true false null byte short int long char float double boolean String Scanner System out in print println printf next nextLine nextInt nextLong nextShort nextByte nextFloat nextDouble nextBoolean nextBigInteger nextBigDecimal args public protected private abstract static id nint nlong nfloat ndouble cadena caracter + - * / % ++ -- ! ~ == != < > <= >= && or_log & or_bit ^ << >> >>> = += -= *= /= %= &= or_asig ^= <<= >>= >>>= ? : :: flecha ... . , ; ( ) [ ] { }
 Comp' -> Comp $
-Comp -> PaqOp Imps ListDecTipo
-PaqOp -> ε | package Nombre ;
-Imps -> ε | Imps Imp
-Imp -> import Nombre ; | import Nombre . * ; | import Nombre . Scanner ;
+Comp -> ListDecTipo
 ListDecTipo -> ε | ListDecTipo DecTipo
 DecTipo -> Mods DefTipo | ;
 Ident -> id | args
@@ -15,7 +12,7 @@ Tipo -> TipoPrim | Nombre | String | Scanner | TipoPrim Dims | Nombre Dims | Str
 Dims -> [ ] | Dims [ ]
 TipoVar -> Tipo | var
 Mods -> ε | Mods Mod
-Mod -> public | protected | private | abstract | static | final | synchronized | native | strictfp | transient | volatile
+Mod -> public | protected | private | abstract | static
 DefTipo -> class Ident ExtOp ImplOp CuerpoCl | interface Ident ExtIntOp CuerpoCl | enum Ident { ConstEnum } | enum Ident { ConstEnum ; ListMiem }
 ExtOp -> ε | extends Nombre
 ExtIntOp -> ε | extends ListNom
@@ -69,12 +66,12 @@ ExpOrBit -> ExpXor | ExpOrBit or_bit ExpXor
 ExpXor -> ExpAndBit | ExpXor ^ ExpAndBit
 ExpAndBit -> ExpIgual | ExpAndBit & ExpIgual
 ExpIgual -> ExpRel | ExpIgual == ExpRel | ExpIgual != ExpRel
-ExpRel -> ExpDesp | ExpRel < ExpDesp | ExpRel > ExpDesp | ExpRel <= ExpDesp | ExpRel >= ExpDesp | ExpRel instanceof Nombre
+ExpRel -> ExpDesp | ExpRel < ExpDesp | ExpRel > ExpDesp | ExpRel <= ExpDesp | ExpRel >= ExpDesp | ExpRel instanceof Nombre | ExpRel instanceof String
 ExpDesp -> ExpAdit | ExpDesp << ExpAdit | ExpDesp >> ExpAdit | ExpDesp >>> ExpAdit
 ExpAdit -> ExpMult | ExpAdit + ExpMult | ExpAdit - ExpMult
 ExpMult -> ExpUn | ExpMult * ExpUn | ExpMult / ExpUn | ExpMult % ExpUn
 ExpUn -> ++ ExpUn | -- ExpUn | + ExpUn | - ExpUn | ~ ExpUn | ! ExpUn | Conv | ExpPost
-Conv -> ( TipoPrim ) ExpUn | ( TipoPrim Dims ) ExpUn
+Conv -> ( TipoPrim ) ExpUn | ( TipoPrim Dims ) ExpUn | ( String ) ExpUn | ( String Dims ) ExpUn
 ExpPost -> Prim | Nombre | ExpPost ++ | ExpPost --
 Prim -> Lit | this | ( Exp ) | LlamMet | AccCampo | AccArr | NuevoObj | NuevoArr | RefMet | EntStd
 Lit -> nint | nlong | nfloat | ndouble | caracter | cadena | true | false | null
@@ -86,7 +83,7 @@ FlujoSal -> out | id
 MetSal -> print | println | printf
 MetScan -> next | nextLine | nextInt | nextLong | nextShort | nextByte | nextFloat | nextDouble | nextBoolean | nextBigInteger | nextBigDecimal
 EntStd -> System . in
-RefMet -> Nombre :: Ident | Nombre :: new | String :: Ident
+RefMet -> Nombre :: Ident | Nombre :: new | String :: Ident | String :: new
 NuevoObj -> new Nombre ( ArgsOp ) | new Scanner ( ArgsOp ) | new String ( ArgsOp )
 NuevoArr -> new TipoPrim ListDimExp | new TipoPrim ListDimExp Dims | new Nombre ListDimExp | new Nombre ListDimExp Dims | new TipoPrim Dims InicArr | new Nombre Dims InicArr
 ListDimExp -> [ Exp ] | ListDimExp [ Exp ]
