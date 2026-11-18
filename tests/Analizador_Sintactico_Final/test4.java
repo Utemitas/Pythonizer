@@ -55,9 +55,6 @@ public class test4 {
 
         Object objeto = new Object();
 
-        if (objeto instanceof Object) {
-            System.out.println("Es un objeto");
-        }
 
         int resultado = (x > y) ? x : y;
 

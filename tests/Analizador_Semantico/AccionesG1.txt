@@ -1,0 +1,12 @@
+E→E+T
+{E0.trad = E1.trad + "+" + T.trad}
+E→T
+{E.trad = T.trad}
+T→T*F
+{T0.trad = T1.trad + "*" F.trad}
+T→F
+{T.trad = F.trad}
+F→(E)
+{F.trad = "(" + E.trad + ")"}
+F→id
+{F.trad = id.lexema}

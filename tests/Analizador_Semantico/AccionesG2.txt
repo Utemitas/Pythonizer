@@ -1,0 +1,14 @@
+D → D D
+{D0.trad = D1.trad D2.trad}
+D → T id L;
+{L.tipo = T.val }
+{D.trad = id.lexema + " = " + T.val + "\n" + L.trad }
+L → , id L
+{L1.tipo = L0.tipo}
+{L0.trad = id.lexema + " = " + L0.tipo + "\n" + L1.trad }
+L → ε
+{L.trad = ""}
+T → float
+{T.val = 0.0}
+T → int
+{T.val = 0}

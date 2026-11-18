@@ -1,0 +1,17 @@
+S → T V ;
+{V.tipo = T.val}
+{S.trad = V.trad}
+V → id V’
+{V'.base = V.tipo}
+{V.trad = id.lexema + " = " + V'.val}
+V’ → [ nint ] V’
+{V1'.base = V'.base}
+{V'.val = "[" + V1'.val + " for _ in range(" + nint.lexema + ")]"}
+V’ → ε
+{V'.val = V'.base}
+T → int
+{T.val = 0}
+T → char
+{T.val = ''}
+T → float
+{T.val = 0.0}
