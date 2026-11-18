@@ -18,7 +18,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QAbstractItemView, QHeaderView
 
 from ui.results_window import ResultsWindow, TablePage
-from anaSIN.Tabla_Analisis.tabla_analisis import ERROR
+from anaSINanaSEM.Tabla_Analisis.tabla_analisis import ERROR
 
 _CENTRO = Qt.AlignmentFlag.AlignCenter
 

@@ -1,5 +1,5 @@
-from anaSIN.Coleccion_Canonica.elementocanonica import ElementoCanonica
-from anaSIN.Coleccion_Canonica.estadocanonica import EstadoCanonica
+from anaSINanaSEM.Coleccion_Canonica.elementocanonica import ElementoCanonica
+from anaSINanaSEM.Coleccion_Canonica.estadocanonica import EstadoCanonica
 
 
 class ColeccionCanonica:

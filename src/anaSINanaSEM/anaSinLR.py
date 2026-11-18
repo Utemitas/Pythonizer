@@ -5,10 +5,10 @@ SRC_DIR = Path(__file__).resolve().parents[1]
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from anaSIN.Tabla_Analisis.tabla_analisis import TablaAnalisis
-from anaSIN.Coleccion_Canonica.coleccioncanonica import ColeccionCanonica
-from anaSIN.primeros_siguientes.siguientes import Siguientes
-from anaSIN.primeros_siguientes.primeros import Primeros
+from anaSINanaSEM.Tabla_Analisis.tabla_analisis import TablaAnalisis
+from anaSINanaSEM.Coleccion_Canonica.coleccioncanonica import ColeccionCanonica
+from anaSINanaSEM.primeros_siguientes.siguientes import Siguientes
+from anaSINanaSEM.primeros_siguientes.primeros import Primeros
 
 
 class AnaSinLR:
@@ -173,7 +173,7 @@ class AnaSinLR:
 
 if __name__ == "__main__":
     from anaLEX.motor.lexer import Lexer
-    from anaSIN.gramatica import Gramatica
+    from anaSINanaSEM.gramatica import Gramatica
 
     fuente = "push(0)"
     lexer = Lexer()

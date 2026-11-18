@@ -29,12 +29,12 @@ from ui.analizador_sintactico_final_window import AnalizadorSintacticoFinalWindo
 from ui.flex_bison_window import FlexWindow, BisonWindow, diagnosticos
 from ui.results_window import ResultsWindow
 from anaFlexBison.ejecutor import analizar as analizar_flex_bison, ErrorFlexBison
-from anaSIN.Coleccion_Canonica.coleccioncanonica import ColeccionCanonica
-from anaSIN.Tabla_Analisis.tabla_analisis import TablaAnalisis
-from anaSIN.gramatica import Gramatica
-from anaSIN.primeros_siguientes.primeros import Primeros
-from anaSIN.primeros_siguientes.siguientes import Siguientes
-from anaSIN.anaSinLR import AnaSinLR
+from anaSINanaSEM.Coleccion_Canonica.coleccioncanonica import ColeccionCanonica
+from anaSINanaSEM.Tabla_Analisis.tabla_analisis import TablaAnalisis
+from anaSINanaSEM.gramatica import Gramatica
+from anaSINanaSEM.primeros_siguientes.primeros import Primeros
+from anaSINanaSEM.primeros_siguientes.siguientes import Siguientes
+from anaSINanaSEM.anaSinLR import AnaSinLR
 
 
 # Carpeta de pruebas del proyecto: ../tests relativo a src/main.py
@@ -364,7 +364,7 @@ class MainWindow(QMainWindow):
 
     def _show_analizador_sintactico_final(self, editor: CodeEditor, programa: str) -> None:
         ruta_gramatica = os.path.join(
-            os.path.dirname(__file__), "..", "anaSIN", "Gramatica Java", "GramaticaJava.txt"
+            os.path.dirname(__file__), "..", "anaSINanaSEM", "Gramatica Java", "GramaticaJava.txt"
         )
         try:
             gramatica = Gramatica()
