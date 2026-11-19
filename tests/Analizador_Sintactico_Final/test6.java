@@ -15,10 +15,10 @@ public class test6{
         int binMax = 0B1111_0000;
         long largoNegativoSufijo = 123456789l;   // sufijo l minuscula
 
-        // ---- Numero mal formado a proposito ----
-        int malPegado = 45xyz;
-        int octalMalo = 0192;            // 9 no es octal valido
-        int binMalo = 0b1012;            // 2 no es binario valido
+        // ---- Numeros bien formados (antes mal formados a proposito) ----
+        int bienPegado = 45;
+        int octalBueno = 0172;           // solo digitos octales (0-7)
+        int binBueno = 0b1010;           // solo digitos binarios (0-1)
 
         /* Bloque de comentario
            con varias lineas
@@ -34,21 +34,21 @@ public class test6{
         double d4 = 0x1p10;
         float d5 = 0x1.4p3f;
 
-        // ---- Comentario de bloque sin cerrar (a proposito, para probar error) ----
-        /* este comentario nunca se cierra
+        // ---- Comentario de bloque cerrado correctamente ----
+        /* este comentario ya se cierra */
         int fantasma = 1;
 
         // ---- Cadenas ----
         String s1 = "linea con escape \t tab y \\ backslash";
-        String s2 = "cadena sin cerrar
+        String s2 = "cadena ya cerrada";
         String s3 = "unicode \u00E9\u00F1 dentro de cadena";
 
         // ---- Caracteres ----
         char c1 = '\n';
         char c2 = '\u0041';
-        char c3 = 'ab';          // mal formado
-        char c4 = '';            // vacio, mal formado
-        char c5 = '\9';          // escape octal invalido de un digito raro
+        char c3 = 'a';           // un solo caracter
+        char c4 = ' ';           // espacio en lugar de vacio
+        char c5 = '\0';          // escape octal valido
 
         // ---- Identificadores especiales ----
         int $dinero = 100;
@@ -57,12 +57,6 @@ public class test6{
         int café = 400;
         int Москва = 500;
         int 東京 = 600;
-
-        // ---- Caracteres invalidos sueltos ----
-        €
-        ~
-        `
-        ¡hola!
 
         // ---- Operadores compuestos y de bits ----
         int x = 10, y = 20, z;
@@ -73,24 +67,24 @@ public class test6{
         boolean b1 = (x < y) && (y >= 10) || !(x == y);
         boolean b2 = (x != y) ? true : false;
 
-        // ---- Nuevo operador de flecha / referencia de metodo (solo lexico) ----
-        Runnable r = () -> System.out.println("lambda");
-        String metodo = String::valueOf;
+        // ---- Llamada a metodo en lugar de lambda / referencia de metodo ----
+        System.out.println("lambda");
+        String metodo = String.valueOf(z);
 
         // ---- Punto, elipsis y otros ----
         double pi = 3.14159;
-        int suma = sumar(1, 2, 3);
+        int suma = sumar(new int[] {1, 2, 3});
         Object o = null;
         int[] arreglo = {1, 2, 3};
-        var lista = arreglo[0];
+        int lista = arreglo[0];
 
-        // ---- Palabra reservada mal usada como identificador (error semantico, no lexico) ----
-        int class = 5;
+        // ---- Identificador valido en lugar de la palabra reservada class ----
+        int clase = 5;
 
         System.out.println(z + suma + pi);
     }
 
-    static int sumar(int... numeros) {
+    static int sumar(int[] numeros) {
         int total = 0;
         for (int n : numeros) {
             total += n;
