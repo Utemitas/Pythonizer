@@ -67,7 +67,7 @@ class AnaSinLR:
                 self._registrar(entrada, puntero, accion)
 
                 self.pila.extend((simbolo, destino))
-                self.pila_valores.append(entrada[puntero])
+                self.pila_valores.append(self._valor_desplazado(entrada[puntero]))
                 puntero += 1
                 continue
 
@@ -83,8 +83,10 @@ class AnaSinLR:
                 self._registrar(entrada, puntero, f"{accion}: {produccion}")
 
                 elementos_a_sacar = 2 * len(simbolos)
+                valores = []
                 if elementos_a_sacar:
                     del self.pila[-elementos_a_sacar:]
+                    valores = self.pila_valores[-len(simbolos):]
                     del self.pila_valores[-len(simbolos):]
 
                 estado_anterior = self.pila[-1]
@@ -108,7 +110,9 @@ class AnaSinLR:
                     )
 
                 self.pila.extend((produccion.izquierda, destino))
-                self.pila_valores.append(None)
+                self.pila_valores.append(
+                    self._valor_reducido(numero, produccion, valores)
+                )
                 continue
 
             if accion == "aceptar":
@@ -126,6 +130,18 @@ class AnaSinLR:
                 f"{self._mensaje_simbolos_esperados(estado)}"
             )
 
+
+    # ------------------------------------------------------------------
+    # Ganchos de la pila de valores (los redefine el analizador semántico)
+    # ------------------------------------------------------------------
+    def _valor_desplazado(self, token):
+        """Valor que se apila al desplazar `token`."""
+        return token
+
+    def _valor_reducido(self, numero, produccion, valores):
+        """Valor que se apila por el no terminal al reducir con la regla
+        `numero`; `valores` son los que se sacaron, en orden izquierda-derecha."""
+        return None
 
     def _mensaje_simbolos_esperados(self, estado):
         esperados = [
