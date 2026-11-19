@@ -1,0 +1,254 @@
+"""
+Ventana del analizador sintáctico-semántico LR (gramáticas de clase).
+
+Pestañas:
+    Gramática | Acciones | Programa | Tokens | Tabla LR | Corrida | Resultado | Errores
+
+- Gramática, Acciones y Programa: el texto de cada archivo con número de línea.
+- Corrida: Paso | Pila | Entrada | Salida | Acciones semánticas, donde la última
+  columna dice qué acción se ejecutó en cada reducción y su valor (o si quedó
+  pendiente por un atributo heredado que aún no se conoce).
+- Resultado: la traducción final y el árbol de análisis anotado.
+
+Uso:
+    AnalizadorSemanticoWindow(None, analizador=AnaSemLR(...), ...).show()
+"""
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
+    QHeaderView, QLabel, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+)
+
+from anaSINanaSEM.anaSem import formatear_valor
+from ui.analizador_sintactico_final_window import (
+    AnalizadorSintacticoFinalWindow, _configurar_tabla,
+)
+from ui.editor_widget import CodeEditor
+from ui.results_window import ResultsWindow, TablePage
+from ui.settings import border_for, rgba, tint
+
+_CENTRO = Qt.AlignmentFlag.AlignCenter
+
+
+def _simbolos(valores) -> str:
+    return " ".join(str(valor) for valor in valores)
+
+
+class AnalizadorSemanticoWindow(ResultsWindow):
+    def __init__(
+        self,
+        parent=None,
+        *,
+        analizador=None,
+        tabla=None,
+        tokens=None,
+        textos: dict = None,
+        nombres: dict = None,
+        aceptada: bool = False,
+        errores_lexicos=None,
+        errores_sintacticos=None,
+        colors: dict = None,
+    ):
+        """`textos` y `nombres` tienen las llaves 'gramatica', 'acciones' y
+        'programa' (contenido y nombre de archivo de cada uno)."""
+        textos = textos or {}
+        nombres = nombres or {}
+        programa = nombres.get("programa", "")
+        super().__init__(
+            parent,
+            title=f"Pythonizer — Analizador Semántico LR — {programa}".rstrip(" —"),
+            colors=colors,
+            size=(1250, 780),
+            min_size=(820, 540),
+        )
+
+        tokens = tokens or []
+        errores_lexicos = errores_lexicos or []
+        errores_sintacticos = errores_sintacticos or []
+        errores_semanticos = list(getattr(analizador, "errores_semanticos", []) or [])
+        total = len(errores_lexicos) + len(errores_sintacticos) + len(errores_semanticos)
+        correcto = aceptada and total == 0
+
+        banner = self.make_banner(self._texto_resultado(correcto, total, nombres), correcto)
+
+        paginas = [
+            ("Gramática", self._pagina_texto(textos.get("gramatica", ""))),
+            ("Acciones", self._pagina_texto(textos.get("acciones", ""))),
+            ("Programa", self._pagina_texto(textos.get("programa", ""))),
+            ("Tokens", self._pagina_tokens(tokens)),
+            ("Tabla LR", self._pagina_tabla(tabla)),
+            ("Corrida", self._pagina_corrida(analizador, aceptada)),
+            ("Resultado", self._pagina_resultado(analizador)),
+            ("Errores", self._pagina_errores(
+                errores_lexicos, errores_sintacticos, errores_semanticos)),
+        ]
+        self.set_pages(paginas, header=banner)
+        self.setStyleSheet(self.styleSheet() + self._qss_extra())
+
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _texto_resultado(correcto, total, nombres):
+        archivos = " + ".join(
+            nombres[llave] for llave in ("gramatica", "acciones", "programa") if nombres.get(llave)
+        )
+        if correcto:
+            return f"✓  {archivos}: análisis sintáctico-semántico correcto."
+        return f"✗  {archivos}: se encontraron {total} error(es) (ver pestaña Errores)."
+
+    def _pagina_texto(self, texto):
+        vista = CodeEditor()
+        vista.highlighter.setDocument(None)
+        vista.apply_colors(
+            self.colors["workspace_bg"], self.colors["text_color"], self.colors["selection_bg"])
+        vista.setPlainText(texto)
+        vista.setReadOnly(True)
+        vista.setLineWrapMode(CodeEditor.LineWrapMode.NoWrap)
+        return vista
+
+    @staticmethod
+    def _pagina_tokens(tokens):
+        page = TablePage(["Línea", "Columna", "Lexema", "Token"], "No se generaron tokens.")
+        page.fill(
+            (token.linea, token.columna, token.lexema, token.tipo_lexema)
+            for token in tokens
+        )
+        _configurar_tabla(page.table, [90, 90, 400, 180], extender_ultima=True)
+        return page
+
+    @staticmethod
+    def _pagina_tabla(tabla):
+        if tabla is None:
+            return TablePage(["Estado"], "La tabla de análisis está vacía.")
+        return AnalizadorSintacticoFinalWindow._crear_pagina_tabla_analisis(tabla)
+
+    @staticmethod
+    def _pagina_corrida(analizador, aceptada):
+        page = TablePage(
+            ["Paso", "Pila", "Entrada", "Salida", "Acciones semánticas"],
+            "El analizador no registró pasos.",
+        )
+        if analizador is None:
+            return page
+        semantica = getattr(analizador, "hist_semantica", None) or [[]] * len(analizador.hist_salida)
+        pasos = list(zip(
+            analizador.hist_pila, analizador.hist_entrada, analizador.hist_salida, semantica))
+        page.fill(
+            (i, _simbolos(pila), _simbolos(entrada), salida, "\n".join(lineas))
+            for i, (pila, entrada, salida, lineas) in enumerate(pasos, start=1)
+        )
+        tabla = page.table
+        _configurar_tabla(tabla, [60, 330, 260, 230], extender_ultima=True)
+        # las acciones se ven completas (con scroll horizontal si no caben)
+        tabla.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        tabla.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        for fila in range(tabla.rowCount()):
+            tabla.item(fila, 0).setTextAlignment(_CENTRO)
+            item = tabla.item(fila, 4)
+            if item.text():
+                item.setToolTip(item.text())
+        if pasos:
+            page.bold_row(len(pasos) - 1)
+            if not aceptada:
+                tabla.scrollToBottom()
+        return page
+
+    def _pagina_resultado(self, analizador):
+        pagina = QWidget()
+        layout = QVBoxLayout(pagina)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        raiz = getattr(analizador, "raiz", None)
+        traduccion = getattr(analizador, "traduccion", None)
+
+        layout.addWidget(self._titulo("Traducción"))
+        vista = self._pagina_texto(
+            traduccion if isinstance(traduccion, str)
+            else (formatear_valor(traduccion) if traduccion is not None
+                  else "(sin traducción: el análisis no terminó o la gramática no calcula trad)")
+        )
+        vista.setMaximumHeight(170)
+        layout.addWidget(vista)
+
+        layout.addWidget(self._titulo("Árbol de análisis anotado"))
+        arbol = QTreeWidget()
+        arbol.setObjectName("arbolSemantico")
+        arbol.setHeaderLabels(["Símbolo", "Atributos", "Tokens que cubre"])
+        arbol.setAlternatingRowColors(True)
+        arbol.setUniformRowHeights(True)
+        if raiz is not None:
+            arbol.addTopLevelItem(self._item_arbol(raiz))
+            arbol.expandAll()
+        # símbolo y atributos completos; los tokens ocupan el resto
+        encabezado = arbol.header()
+        encabezado.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        encabezado.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        encabezado.setStretchLastSection(True)
+        layout.addWidget(arbol, 1)
+        return pagina
+
+    def _item_arbol(self, nodo):
+        if nodo.es_hoja:
+            atributos = f"lexema = {nodo.valor('lexema')}"
+        else:
+            atributos = ",  ".join(
+                f"{nombre} = {formatear_valor(atributo.valor) if atributo.calculado else '?'}"
+                for nombre, atributo in nodo.atributos.items()
+            )
+        item = QTreeWidgetItem([nodo.simbolo, atributos, nodo.cobertura()])
+        for hijo in nodo.hijos:
+            item.addChild(self._item_arbol(hijo))
+        return item
+
+    def _titulo(self, texto):
+        etiqueta = QLabel(texto)
+        etiqueta.setObjectName("tituloSeccion")
+        return etiqueta
+
+    @staticmethod
+    def _pagina_errores(lexicos, sintacticos, semanticos):
+        page = TablePage(
+            ["Tipo", "Línea", "Columna", "Descripción"], "No se encontraron errores.")
+        filas = [
+            ("Léxico", error.linea, error.columna, f"{error.mensaje}: {error.lexema}")
+            for error in lexicos
+        ]
+        filas += [("Sintáctico", linea, columna, descripcion)
+                  for linea, columna, descripcion in sintacticos]
+        filas += [("Semántico", "", "", descripcion) for descripcion in semanticos]
+        page.fill(filas, _CENTRO)
+        _configurar_tabla(page.table, [105, 80, 80, 600], extender_ultima=True)
+        for fila in range(page.table.rowCount()):
+            item = page.table.item(fila, 3)
+            item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            item.setToolTip(item.text())
+        return page
+
+    def _qss_extra(self):
+        c = self.colors
+        texto = c["text_color"]
+        fondo = c["table_bg"]
+        linea = border_for(fondo)
+        cabecera = c["sidebar_bg"] if c["sidebar_bg"] != fondo else tint(fondo, 3)
+        return f"""
+            QTreeWidget#arbolSemantico {{
+                background-color: {fondo};
+                alternate-background-color: {tint(fondo, 2)};
+                color: {texto};
+                border: 1px solid {linea};
+                font-size: 13px;
+                outline: 0;
+            }}
+            QTreeWidget#arbolSemantico::item:selected {{
+                background-color: {c['selection_bg']};
+                color: {texto};
+            }}
+            QTreeWidget#arbolSemantico QHeaderView::section {{
+                background-color: {cabecera};
+            }}
+            QLabel#tituloSeccion {{
+                color: {rgba(texto, 0.75)};
+                font-size: 11px;
+                font-weight: 600;
+            }}
+        """

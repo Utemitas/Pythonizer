@@ -35,6 +35,9 @@ from anaSINanaSEM.gramatica import Gramatica
 from anaSINanaSEM.primeros_siguientes.primeros import Primeros
 from anaSINanaSEM.primeros_siguientes.siguientes import Siguientes
 from anaSINanaSEM.anaSinLR import AnaSinLR
+from anaSINanaSEM.anaSem import AnaSemLR, ErrorAccionSemantica, TablaAcciones
+from anaSINanaSEM.anaSem.archivos_prueba import ArchivosPrueba, clasificar
+from ui.analizador_semantico_window import AnalizadorSemanticoWindow
 
 
 # Carpeta de pruebas del proyecto: ../tests relativo a src/main.py
@@ -312,8 +315,14 @@ class MainWindow(QMainWindow):
 
         path = editor.property("file_path") or ""
         if path.lower().endswith(".txt"):
+            # un archivo de acciones (AccionesG1) o un programa (P1G1) va
+            # directo al análisis semántico con sus archivos relacionados
+            rol = clasificar(path)
+            if rol is not None and rol[0] in ("acciones", "programa"):
+                self._run_semantico(path)
+                return
             # Las gramáticas no abren ventana: se muestra el panel flotante.
-            self._run_grammar(editor.toPlainText())
+            self._run_grammar(editor.toPlainText(), path)
             return
 
         self._run_java(editor, os.path.basename(path))
@@ -434,18 +443,160 @@ class MainWindow(QMainWindow):
         if diagnosticos:
             editor.set_diagnostics(diagnosticos)
 
-    def _run_grammar(self, text: str) -> None:
+    def _run_grammar(self, text: str, path: str = "") -> None:
         """F5 sobre un .txt: abre el panel flotante para elegir qué mostrar.
         La gramática se carga del texto del editor (incluye cambios sin guardar)
         solo cuando se elige una opción.
 
         Para agregar otro análisis basta con añadir una entrada aquí."""
-        self.palette.open_menu({
+        opciones = {
             "Primeros y Siguientes": lambda: self._show_primeros_siguientes(text),
             "Colección canónica": lambda: self._show_coleccion_canonica(text),
             "Tabla de análisis sintáctico": lambda: self._show_tabla_analisis(text),
             "Análisis sintáctico": lambda: self._show_analisis_sintactico(text),
-        })
+        }
+        if path:
+            opciones["Análisis semántico"] = lambda: self._run_semantico(path)
+        self.palette.open_menu(opciones)
+
+    # ------------------------------------------------------------------ #
+    # análisis semántico (gramática + acciones + programa de una carpeta)
+
+    def _run_semantico(self, path: str) -> None:
+        """Desde la gramática, las acciones o un programa, busca los otros dos
+        archivos en la misma carpeta (G1 / AccionesG1 / P1G1, o gramaticaE /
+        accionesE / codigoE1). Lo que no encuentre lo pide con un diálogo."""
+        carpeta = os.path.dirname(path)
+        archivos = ArchivosPrueba.desde_ruta(path) or ArchivosPrueba(carpeta, "")
+        rol = clasificar(path)
+        if archivos.gramatica is None and (rol is None or rol[0] == "gramatica"):
+            archivos.gramatica = path
+
+        archivos.gramatica = archivos.gramatica or self._pedir_txt(
+            "Gramática para el análisis semántico", carpeta)
+        if not archivos.gramatica:
+            return
+        archivos.acciones = archivos.acciones or self._pedir_txt(
+            f"Acciones semánticas de {os.path.basename(archivos.gramatica)}", carpeta)
+        if not archivos.acciones:
+            return
+
+        if rol is not None and rol[0] == "programa":
+            self._analisis_semantico(archivos.gramatica, archivos.acciones, path)
+            return
+
+        opciones = {
+            os.path.basename(programa): (
+                lambda programa=programa: self._analisis_semantico(
+                    archivos.gramatica, archivos.acciones, programa))
+            for programa in archivos.programas
+        }
+
+        def elegir():
+            programa = self._pedir_txt("Programa fuente", carpeta)
+            if programa:
+                self._analisis_semantico(archivos.gramatica, archivos.acciones, programa)
+
+        if not opciones:
+            elegir()
+            return
+        opciones["Elegir archivo…"] = elegir
+        self.palette.open_menu(opciones)
+
+    def _pedir_txt(self, titulo: str, carpeta: str) -> str:
+        path, _ = QFileDialog.getOpenFileName(
+            self, titulo, carpeta, "Texto (*.txt);;Todos los archivos (*)")
+        return path
+
+    def _pestana_de(self, path: str) -> "CodeEditor | None":
+        for i in range(self.tabs.count()):
+            tab = self.tabs.widget(i)
+            if os.path.abspath(tab.property("file_path") or "") == os.path.abspath(path):
+                return tab
+        return None
+
+    def _leer_archivo(self, path: str) -> str:
+        """Contenido del archivo; si está abierto en una pestaña, el de la
+        pestaña (con sus cambios sin guardar)."""
+        tab = self._pestana_de(path)
+        if tab is not None:
+            return tab.toPlainText()
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def _analisis_semantico(self, ruta_gramatica: str, ruta_acciones: str,
+                            ruta_programa: str) -> None:
+        try:
+            textos = {
+                "gramatica": self._leer_archivo(ruta_gramatica),
+                "acciones": self._leer_archivo(ruta_acciones),
+                "programa": self._leer_archivo(ruta_programa),
+            }
+        except OSError as e:
+            QMessageBox.warning(self, "No se pudo abrir el archivo", str(e))
+            return
+        nombres = {
+            "gramatica": os.path.basename(ruta_gramatica),
+            "acciones": os.path.basename(ruta_acciones),
+            "programa": os.path.basename(ruta_programa),
+        }
+
+        gramatica = self._cargar_gramatica(textos["gramatica"])
+        if gramatica is None:
+            return
+        if not gramatica.es_aumentada():
+            QMessageBox.warning(
+                self, "Gramática no aumentada",
+                "El análisis semántico LR necesita una gramática aumentada: "
+                "la primera producción debe ser de la forma S' → S $.",
+            )
+            return
+
+        try:
+            acciones = TablaAcciones(gramatica).cargar_desde_texto(textos["acciones"])
+        except ErrorAccionSemantica as e:
+            QMessageBox.warning(self, f"Acciones semánticas inválidas — {nombres['acciones']}",
+                                str(e))
+            return
+
+        lexer = Lexer()
+        tokens = lexer.lexerFuente(textos["programa"])
+        try:
+            analizador = AnaSemLR(tokens, gramatica, acciones)
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Error al preparar el análisis semántico", f"{type(e).__name__}: {e}")
+            return
+
+        aceptada, errores_sintacticos = False, []
+        try:
+            aceptada = analizador.analizar(mostrar=False)
+        except SyntaxError as e:
+            linea, columna = self._linea_token_error(analizador)
+            errores_sintacticos.append((linea, columna, str(e)))
+        except Exception as e:
+            QMessageBox.critical(
+                self, "Error en el análisis semántico", f"{type(e).__name__}: {e}")
+            return
+
+        editor = self._pestana_de(ruta_programa)
+        if editor is not None:
+            self._marcar_error_sintactico_final(
+                editor, errores_sintacticos, analizador, lexer.tablaErrores)
+
+        self._mostrar_resultado(
+            AnalizadorSemanticoWindow(
+                None,
+                analizador=analizador,
+                tabla=analizador.tablaAS,
+                tokens=tokens,
+                textos=textos,
+                nombres=nombres,
+                aceptada=aceptada and not lexer.tablaErrores,
+                errores_lexicos=lexer.tablaErrores,
+                errores_sintacticos=errores_sintacticos,
+            )
+        )
 
     def _cargar_gramatica(self, text: str) -> "Gramatica | None":
         """Gramatica solo sabe leer desde un archivo, así que se usa uno temporal.
