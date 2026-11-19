@@ -125,7 +125,9 @@ class AnaSemLR(AnaSinLR):
                 continue
             if listo:
                 self._pendientes.remove(atributo)
-                lineas.append(f"   ↳ {atributo} = {formatear_valor(atributo.valor)}")
+                # L⟨, b⟩.trad: entre ⟨ ⟩, los tokens que cubre ese nodo
+                nombre = f"{atributo.nodo.simbolo}⟨{atributo.nodo.cobertura()}⟩.{atributo.nombre}"
+                lineas.append(f"   ↳ {nombre} = {formatear_valor(atributo.valor)}")
 
     def _finalizar(self):
         lineas = self.hist_semantica[-1] if self.hist_semantica else []

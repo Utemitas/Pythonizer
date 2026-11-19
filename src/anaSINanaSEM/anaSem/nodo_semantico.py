@@ -46,6 +46,12 @@ class NodoSemantico:
         atributo = self.atributos.get(nombre)
         return atributo.valor if atributo is not None and atributo.calculado else defecto
 
+    def cobertura(self):
+        """Lexemas de las hojas del subárbol (`, b` para L -> , id L);
+        'ε' si el nodo no cubre ningún token."""
+        lexemas = [nodo.valor("lexema") for nodo in self.recorrer() if nodo.es_hoja]
+        return " ".join(lexemas) if lexemas else "ε"
+
     def recorrer(self):
         """Todos los nodos del subárbol, en preorden."""
         yield self

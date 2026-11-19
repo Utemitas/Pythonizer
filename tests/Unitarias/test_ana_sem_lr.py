@@ -88,7 +88,7 @@ class TestEvaluacionDiferida(unittest.TestCase):
         analizador = analizar(2, "int a, b;")
         lineas = [linea for paso in analizador.hist_semantica for linea in paso]
         self.assertIn("{L1.tipo = L0.tipo}  ⇒  pendiente (falta L0.tipo)", lineas)
-        self.assertIn('   ↳ L.trad = "b = 0\\n"', lineas)
+        self.assertIn('   ↳ L⟨, b⟩.trad = "b = 0\\n"', lineas)
         # el pendiente se resuelve en la reducción de D -> T id L ;
         indice = analizador.hist_salida.index("r2: D -> T id L ;")
         self.assertIn("{L.tipo = T.val}  ⇒  L.tipo = 0", analizador.hist_semantica[indice])
