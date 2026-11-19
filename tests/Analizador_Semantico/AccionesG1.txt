@@ -3,7 +3,7 @@ E→E+T
 E→T
 {E.trad = T.trad}
 T→T*F
-{T0.trad = T1.trad + "*" F.trad}
+{T0.trad = T1.trad + "*" + F.trad}
 T→F
 {T.trad = F.trad}
 F→(E)
