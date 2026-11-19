@@ -13,23 +13,13 @@ from anaSINanaSEM.primeros_siguientes.primeros import Primeros
 
 class AnaSinLR:
     def __init__(self, tiraTokens, gramatica):
-        if not gramatica.es_aumentada:
+        if not gramatica.es_aumentada():
             raise ValueError(
                 "La gramática no está aumentada: el análisis LR requiere "
                 "una producción inicial de la forma S' -> S $."
             )
         self.gramatica = gramatica
 
-        self.tiraTokens = [
-            "$" if getattr(token, "tipo", token) == "EOF" else token
-            for token in tiraTokens
-        ]
-
-        self.primeros = Primeros(self.gramatica)
-        self.primeros.calcular()
-        # ... el resto igual
-        
-        
         self.tiraTokens = [
             "$" if getattr(token, "tipo", token) == "EOF" else token
             for token in tiraTokens
@@ -44,6 +34,10 @@ class AnaSinLR:
 
         self.tablaAS = TablaAnalisis(self.gramatica, self.coleccion, self.siguientes).construir()
 
+        # Pila de valores, paralela a los símbolos de self.pila: al desplazar
+        # guarda el Token (con su lexema); al reducir, None por el no terminal.
+        self.pila_valores = []
+
         # Datos de como el ANALSIN se va trabajando
         self.hist_pila = []
         self.hist_entrada = []
@@ -56,6 +50,7 @@ class AnaSinLR:
 
         puntero = 0
         self.pila = [0]
+        self.pila_valores = []
 
         # Valores vacios
         self.hist_pila = []
@@ -72,6 +67,7 @@ class AnaSinLR:
                 self._registrar(entrada, puntero, accion)
 
                 self.pila.extend((simbolo, destino))
+                self.pila_valores.append(entrada[puntero])
                 puntero += 1
                 continue
 
@@ -89,6 +85,7 @@ class AnaSinLR:
                 elementos_a_sacar = 2 * len(simbolos)
                 if elementos_a_sacar:
                     del self.pila[-elementos_a_sacar:]
+                    del self.pila_valores[-len(simbolos):]
 
                 estado_anterior = self.pila[-1]
                 destino = self.tablaAS.obtener_ir_a(
@@ -111,6 +108,7 @@ class AnaSinLR:
                     )
 
                 self.pila.extend((produccion.izquierda, destino))
+                self.pila_valores.append(None)
                 continue
 
             if accion == "aceptar":
