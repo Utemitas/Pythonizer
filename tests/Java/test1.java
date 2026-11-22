@@ -2,7 +2,7 @@ public class test1 {
     public static void main(String[] args) {
         System.out.println("Hello, World!");
         // This is a test file for demonstration purposes.
-        int num = 0
+        int num = 0;
         int a = 0, b = 1;
         float c = 2.5f, d = 3.5f;
         double e = 4.5, f = 5.5;
@@ -15,8 +15,8 @@ public class test1 {
             str1 = str1 + " World";
         }
         int[] arr = {1, 2, 3, 4, 5};
-        for (int num : arr) {
-            System.out.println("Array element: " + num);
+        for (int n : arr) {
+            System.out.println("Array element: " + n);
         }
         while (a < 5) {
             System.out.println("Value of a: " + a);

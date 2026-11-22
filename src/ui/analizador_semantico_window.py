@@ -1,8 +1,9 @@
 """
 Ventana del analizador sintáctico-semántico LR (gramáticas de clase).
 
-Pestañas:
-    Gramática | Acciones | Programa | Tokens | Tabla LR | Corrida | Resultado | Errores
+Pestañas generales:
+    Gramática | Acciones | Programa | Tokens | Tabla LR | Corrida | Resultado |
+    Tabla de Símbolos | Errores
 
 - Gramática, Acciones y Programa: el texto de cada archivo con número de línea.
 - Corrida: Paso | Pila | Entrada | Salida | Acciones semánticas, donde la última
@@ -48,6 +49,8 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         errores_lexicos=None,
         errores_sintacticos=None,
         colors: dict = None,
+        title: str = None,
+        solo_final: bool = False,
     ):
         """`textos` y `nombres` tienen las llaves 'gramatica', 'acciones' y
         'programa' (contenido y nombre de archivo de cada uno)."""
@@ -56,7 +59,7 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         programa = nombres.get("programa", "")
         super().__init__(
             parent,
-            title=f"Pythonizer — Analizador Semántico LR — {programa}".rstrip(" —"),
+            title=title or f"Pythonizer — Analizador Semántico LR — {programa}".rstrip(" —"),
             colors=colors,
             size=(1250, 780),
             min_size=(820, 540),
@@ -71,17 +74,29 @@ class AnalizadorSemanticoWindow(ResultsWindow):
 
         banner = self.make_banner(self._texto_resultado(correcto, total, nombres), correcto)
 
-        paginas = [
-            ("Gramática", self._pagina_texto(textos.get("gramatica", ""))),
-            ("Acciones", self._pagina_texto(textos.get("acciones", ""))),
-            ("Programa", self._pagina_texto(textos.get("programa", ""))),
-            ("Tokens", self._pagina_tokens(tokens)),
-            ("Tabla LR", self._pagina_tabla(tabla)),
-            ("Corrida", self._pagina_corrida(analizador, aceptada)),
-            ("Resultado", self._pagina_resultado(analizador)),
-            ("Errores", self._pagina_errores(
-                errores_lexicos, errores_sintacticos, errores_semanticos)),
-        ]
+        if solo_final:
+            paginas = [
+                ("Tokens", self._pagina_tokens(tokens)),
+                ("Tabla LR", self._pagina_tabla(tabla)),
+                ("Corrida", self._pagina_corrida(analizador, aceptada)),
+                ("Resultado", self._pagina_resultado(analizador)),
+                ("Tabla de Símbolos", self._pagina_tabla_simbolos(analizador)),
+                ("Errores", self._pagina_errores(
+                    errores_lexicos, errores_sintacticos, errores_semanticos)),
+            ]
+        else:
+            paginas = [
+                ("Gramática", self._pagina_texto(textos.get("gramatica", ""))),
+                ("Acciones", self._pagina_texto(textos.get("acciones", ""))),
+                ("Programa", self._pagina_texto(textos.get("programa", ""))),
+                ("Tokens", self._pagina_tokens(tokens)),
+                ("Tabla LR", self._pagina_tabla(tabla)),
+                ("Corrida", self._pagina_corrida(analizador, aceptada)),
+                ("Resultado", self._pagina_resultado(analizador)),
+                ("Tabla de Símbolos", self._pagina_tabla_simbolos(analizador)),
+                ("Errores", self._pagina_errores(
+                    errores_lexicos, errores_sintacticos, errores_semanticos)),
+            ]
         self.set_pages(paginas, header=banner)
         self.setStyleSheet(self.styleSheet() + self._qss_extra())
 
@@ -204,6 +219,33 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         etiqueta = QLabel(texto)
         etiqueta.setObjectName("tituloSeccion")
         return etiqueta
+
+    @staticmethod
+    def _pagina_tabla_simbolos(analizador):
+        page = TablePage(
+            ["Nombre", "Tipo", "Valor", "Categoría", "Método/Función", "Línea", "Apariciones"],
+            "No hay símbolos registrados.",
+        )
+        if analizador is not None:
+            simbolos = getattr(analizador, "tabla_simbolos", []) or []
+            page.fill(
+                (
+                    simbolo.nombre,
+                    simbolo.tipo_dato,
+                    "" if simbolo.valor is None else str(simbolo.valor),
+                    simbolo.categoria,
+                    simbolo.metodo_funcion,
+                    simbolo.primera_linea,
+                    simbolo.contador,
+                )
+                for simbolo in simbolos
+            )
+        _configurar_tabla(
+            page.table,
+            [150, 100, 220, 100, 180, 70, 100],
+            extender_ultima=False,
+        )
+        return page
 
     @staticmethod
     def _pagina_errores(lexicos, sintacticos, semanticos):

@@ -319,20 +319,26 @@ class Lexer:
     def _token_caracter(self, pos_i, linea_i, columna_i) -> Optional[Token]:
         self.sigCaracter()  # comilla simple de apertura
 
+        tiene_contenido = False
+        escape_invalido = False
         if self.carSiguiente == "\\":
+            tiene_contenido = True
             aviso = self._leer_escape()
             if aviso:
+                escape_invalido = True
                 self._error(aviso, self.strActual, linea_i, columna_i)
-        elif self.carSiguiente is not None and self.carSiguiente != "'":
+        elif self.carSiguiente is not None and self.carSiguiente not in "'\n":
             self.sigCaracter()
+            tiene_contenido = True
 
         if self.carSiguiente == "'":
             self.sigCaracter()
-            return Token("caracter", self.strActual, pos_i, linea_i, columna_i)
+            if tiene_contenido and not escape_invalido:
+                return Token("caracter", self.strActual, pos_i, linea_i, columna_i)
 
-        # Consume hasta el cierre o el fin de línea para no atorarse
-        while self.carSiguiente is not None and self.carSiguiente not in "'\n":
-            self.sigCaracter()
+        if self.carSiguiente is not None and self.carSiguiente not in "'\n":
+            while self.carSiguiente is not None and self.carSiguiente not in "'\n":
+                self.sigCaracter()
         if self.carSiguiente == "'":
             self.sigCaracter()
 

@@ -38,6 +38,7 @@ from anaSINanaSEM.anaSinLR import AnaSinLR
 from anaSINanaSEM.anaSem import AnaSemLR, ErrorAccionSemantica, TablaAcciones
 from anaSINanaSEM.anaSem.archivos_prueba import ArchivosPrueba, clasificar
 from ui.analizador_semantico_window import AnalizadorSemanticoWindow
+from ui.analizador_semantico_final_window import AnalizadorSemanticoFinalWindow
 
 
 # Carpeta de pruebas del proyecto: ../tests relativo a src/main.py
@@ -336,6 +337,9 @@ class MainWindow(QMainWindow):
             "Analizador Sintáctico Final": lambda: self._show_analizador_sintactico_final(
                 editor, programa
             ),
+            "Analizador Semántico Final": lambda: self._show_analizador_semantico_final(
+                editor, programa
+            ),
         })
 
     @staticmethod
@@ -420,6 +424,103 @@ class MainWindow(QMainWindow):
                 errores_lexicos=lexer.tablaErrores,
                 errores_sintacticos=errores_sintacticos,
                 programa=programa,
+            )
+        )
+
+    def _show_analizador_semantico_final(
+        self, editor: CodeEditor, programa: str
+    ) -> None:
+        """Analiza un archivo Java usando la gramática y las acciones Java fijas."""
+        carpeta = os.path.normpath(os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "anaSINanaSEM",
+            "Gramatica Java",
+        ))
+        ruta_gramatica = os.path.join(carpeta, "GramaticaJava.txt")
+        ruta_acciones = os.path.join(carpeta, "AccionesJava.txt")
+
+        try:
+            textos = {
+                "gramatica": self._leer_archivo(ruta_gramatica),
+                "acciones": self._leer_archivo(ruta_acciones),
+                "programa": editor.toPlainText(),
+            }
+        except OSError as error:
+            QMessageBox.warning(
+                self,
+                "No se pudo cargar el análisis semántico",
+                str(error),
+            )
+            return
+
+        gramatica = self._cargar_gramatica(textos["gramatica"])
+        if gramatica is None:
+            return
+
+        try:
+            acciones = TablaAcciones(gramatica).cargar_desde_texto(textos["acciones"])
+        except ErrorAccionSemantica as error:
+            QMessageBox.warning(
+                self,
+                "Acciones semánticas Java inválidas",
+                str(error),
+            )
+            return
+
+        lexer = Lexer()
+        tokens = lexer.lexerFuente(textos["programa"])
+        self._marcar_errores_lexicos(editor, lexer.tablaErrores)
+
+        try:
+            analizador = AnaSemLR(tokens, gramatica, acciones)
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Error al preparar el análisis semántico",
+                f"{type(error).__name__}: {error}",
+            )
+            return
+
+        aceptada = False
+        errores_sintacticos = []
+        try:
+            aceptada = analizador.analizar(mostrar=False)
+        except SyntaxError as error:
+            linea, columna = self._linea_token_error(analizador)
+            errores_sintacticos.append((linea, columna, str(error)))
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Error en el análisis semántico",
+                f"{type(error).__name__}: {error}",
+            )
+            return
+
+        self._marcar_error_sintactico_final(
+            editor,
+            errores_sintacticos,
+            analizador,
+            lexer.tablaErrores,
+        )
+
+        nombres = {
+            "gramatica": os.path.basename(ruta_gramatica),
+            "acciones": os.path.basename(ruta_acciones),
+            "programa": programa,
+        }
+        self._mostrar_resultado(
+            AnalizadorSemanticoFinalWindow(
+                None,
+                analizador=analizador,
+                tabla=analizador.tablaAS,
+                tokens=tokens,
+                textos=textos,
+                nombres=nombres,
+                aceptada=aceptada and not lexer.tablaErrores,
+                errores_lexicos=lexer.tablaErrores,
+                errores_sintacticos=errores_sintacticos,
+                colors=getattr(self, "colors", None),
             )
         )
 

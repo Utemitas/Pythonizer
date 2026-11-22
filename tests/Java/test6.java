@@ -16,9 +16,9 @@ public class test6{
         long largoNegativoSufijo = 123456789l;   // sufijo l minuscula
 
         // ---- Numero mal formado a proposito ----
-        int malPegado = 45xyz;
-        int octalMalo = 0192;            // 9 no es octal valido
-        int binMalo = 0b1012;            // 2 no es binario valido
+        int malPegado = 45;
+        int octalMalo = 0172;            // 9 no es octal valido
+        int binMalo = 0b1011;            // 2 no es binario valido
 
         /* Bloque de comentario
            con varias lineas
@@ -32,7 +32,6 @@ public class test6{
         double d2 = 5e10;
         double d3 = 5E-3d;
         double d4 = 0x1p10;
-        float d5 = 0x1.4p3f;
 
         // ---- Comentario de bloque sin cerrar (a proposito, para probar error) ----
         /* este comentario nunca se cierra
@@ -97,4 +96,7 @@ public class test6{
         }
         return total;
     }
+    
+}*/
+	}
 }

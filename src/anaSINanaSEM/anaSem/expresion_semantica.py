@@ -19,6 +19,32 @@ producción (posición 0 = lado izquierdo, 1..n = lado derecho).
 import re
 
 
+_FUNCIONES_SEMANTICAS = {}
+
+
+def registrar_funcion(nombre, funcion=None):
+    """Registra una función reutilizable por las acciones semánticas."""
+    if funcion is None:
+        if callable(nombre):
+            funcion_real = nombre
+            _FUNCIONES_SEMANTICAS[funcion_real.__name__] = funcion_real
+            return funcion_real
+        def decorador(funcion_real):
+            _FUNCIONES_SEMANTICAS[nombre] = funcion_real
+            return funcion_real
+        return decorador
+    _FUNCIONES_SEMANTICAS[nombre] = funcion
+    return funcion
+
+
+def obtener_funcion(nombre):
+    funcion = _FUNCIONES_SEMANTICAS.get(nombre)
+    if funcion is None:
+        raise ErrorAccionSemantica(
+            f"La función semántica '{nombre}' no está registrada.")
+    return funcion
+
+
 class ErrorAccionSemantica(ValueError):
     """Error al leer o resolver una acción semántica."""
 
@@ -169,6 +195,27 @@ class Concatenacion(ExpresionSemantica):
         return " + ".join(str(parte) for parte in self.partes)
 
 
+class LlamadaFuncion(ExpresionSemantica):
+    def __init__(self, nombre, argumentos):
+        self.nombre = nombre
+        self.argumentos = argumentos
+
+    def evaluar(self, obtener):
+        valores = [argumento.evaluar(obtener) for argumento in self.argumentos]
+        return obtener_funcion(self.nombre)(*valores)
+
+    def referencias(self):
+        return [
+            ref
+            for argumento in self.argumentos
+            for ref in argumento.referencias()
+        ]
+
+    def __str__(self):
+        argumentos = ", ".join(str(argumento) for argumento in self.argumentos)
+        return f"{self.nombre}({argumentos})"
+
+
 # ----------------------------------------------------------------------
 # Lectura de una acción:   Ref = termino (+ termino)*
 # ----------------------------------------------------------------------
@@ -207,7 +254,7 @@ class ParserAccion:
             c = t[i]
             if c.isspace():
                 i += 1
-            elif c in "=+()":
+            elif c in "=+(),":
                 tokens.append((c, c))
                 i += 1
             elif c in "\"'":
@@ -221,6 +268,13 @@ class ParserAccion:
             elif c.isalpha() or c == "_":
                 m = self._NOMBRE.match(t, i)
                 nombre, i = m.group(), m.end()
+                j = i
+                while j < len(t) and t[j].isspace():
+                    j += 1
+                if j < len(t) and t[j] == "(":
+                    tokens.append(("LLAMADA", nombre))
+                    i = j
+                    continue
                 if i >= len(t) or t[i] != ".":
                     raise self._error(f"Se esperaba '.' después de '{nombre}' (X.attr)")
                 m = re.compile(r"[A-Za-z_]\w*").match(t, i + 1)
@@ -260,6 +314,16 @@ class ParserAccion:
             raise self._error("La expresión termina antes de tiempo")
         _, valor = self.tokens[self.pos]
         self.pos += 1
+        if tipo == "LLAMADA":
+            self._esperar("(", "Falta '(' en la llamada")
+            argumentos = []
+            if self._ver() != ")":
+                argumentos.append(self._expr())
+                while self._ver() == ",":
+                    self.pos += 1
+                    argumentos.append(self._expr())
+            self._esperar(")", "Falta ')' en la llamada")
+            return LlamadaFuncion(valor, argumentos)
         if tipo == "REF":
             return valor
         if tipo == "CADENA":

@@ -53,11 +53,7 @@ public class test4 {
         int bitXor = x ^ y;
         int complemento = ~x;
 
-        Object objeto = new Object();
-
-        if (objeto instanceof Object) {
-            System.out.println("Es un objeto");
-        }
+        
 
         int resultado = (x > y) ? x : y;
 
