@@ -105,8 +105,10 @@ class PalettePanel(QFrame):
         self.hide()
 
     # ------------------------------------------------------------- API
-    def open_menu(self, options: Dict[str, Callable[[], None]]):
+    def open_menu(self, options: Dict[str, Callable[[], None]],
+                  placeholder: str = "Elige qué calcular…"):
         self._options = dict(options)
+        self.input.setPlaceholderText(placeholder)
         self.input.blockSignals(True)
         self.input.clear()
         self.input.blockSignals(False)

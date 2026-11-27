@@ -1,0 +1,216 @@
+"""
+Diálogo que solicita las entradas del algoritmo elegido.
+
+Por cada entrada del algoritmo (programa fuente, gramática, acciones) muestra
+una lista con los archivos de la carpeta de pruebas de ese algoritmo, más las
+pestañas abiertas que tengan la extensión correcta, y un botón "Examinar…"
+que abre el selector de archivos en esa misma carpeta.
+
+En el análisis semántico, al elegir la gramática, las acciones o el programa
+se completan los otros dos con los archivos relacionados (G1 / AccionesG1 / P1G1).
+"""
+
+import os
+from typing import Callable, Dict, Iterable, Optional
+
+from PyQt6.QtWidgets import (
+    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout,
+    QLabel, QMessageBox, QPushButton, QVBoxLayout,
+)
+
+from anaSINanaSEM.anaSem.archivos_prueba import ArchivosPrueba, clasificar, _orden_natural
+from ui.fases import Algoritmo, Entrada, Fase, TESTS_DIR
+from ui.settings import ACCENT, MUTED_TEXT
+
+
+def _misma_ruta(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def _acepta(entrada: Entrada, ruta: str) -> bool:
+    if not ruta.lower().endswith(entrada.extensiones):
+        return False
+    if entrada.rol is None:
+        return True
+    rol = clasificar(ruta)
+    return rol is None or rol[0] == entrada.rol
+
+
+class EntradasDialog(QDialog):
+    def __init__(self, parent, fase: Fase, algoritmo: Algoritmo,
+                 abiertas: Iterable[str] = (), actual: Optional[str] = None,
+                 mostrar_carpeta: Optional[Callable[[str], None]] = None):
+        super().__init__(parent)
+        self.algoritmo = algoritmo
+        self.carpeta = algoritmo.carpeta_abs
+        if not os.path.isdir(self.carpeta):
+            self.carpeta = TESTS_DIR
+        self._abiertas = [r for r in abiertas if r]
+        self._combos: Dict[str, QComboBox] = {}
+        self._enlazando = False
+
+        self.setWindowTitle(f"{algoritmo.nombre} — entradas")
+        self.setMinimumWidth(560)
+        self.setStyleSheet(f"""
+            QLabel#fase {{ color: {MUTED_TEXT}; font-size: 11px; }}
+            QLabel#titulo {{ font-size: 16px; font-weight: 600; }}
+            QLabel#descripcion, QLabel#carpeta {{ color: {MUTED_TEXT}; }}
+            QComboBox {{
+                border: 1px solid #cecece; border-radius: 2px; padding: 3px 6px;
+                min-height: 20px; font-size: 13px;
+            }}
+            QComboBox:focus {{ border: 1px solid {ACCENT}; }}
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(6)
+
+        lbl_fase = QLabel(fase.titulo.upper())
+        lbl_fase.setObjectName("fase")
+        layout.addWidget(lbl_fase)
+
+        lbl_titulo = QLabel(algoritmo.nombre)
+        lbl_titulo.setObjectName("titulo")
+        layout.addWidget(lbl_titulo)
+
+        lbl_desc = QLabel(algoritmo.descripcion)
+        lbl_desc.setObjectName("descripcion")
+        lbl_desc.setWordWrap(True)
+        layout.addWidget(lbl_desc)
+        layout.addSpacing(8)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(8)
+        grid.setColumnStretch(1, 1)
+        for fila, entrada in enumerate(algoritmo.entradas):
+            grid.addWidget(QLabel(entrada.etiqueta), fila, 0)
+            combo = QComboBox()
+            combo.setMinimumContentsLength(30)
+            self._combos[entrada.clave] = combo
+            self._llenar(entrada, combo)
+            combo.currentIndexChanged.connect(lambda _, e=entrada: self._enlazar(e))
+            grid.addWidget(combo, fila, 1)
+            boton = QPushButton("Examinar…")
+            boton.setAutoDefault(False)
+            boton.clicked.connect(lambda _, e=entrada: self._examinar(e))
+            grid.addWidget(boton, fila, 2)
+        layout.addLayout(grid)
+
+        pie = QHBoxLayout()
+        rel = os.path.relpath(self.carpeta, os.path.dirname(TESTS_DIR))
+        lbl_carpeta = QLabel(f"Carpeta de entradas: {rel}")
+        lbl_carpeta.setObjectName("carpeta")
+        pie.addWidget(lbl_carpeta, 1)
+        if mostrar_carpeta is not None:
+            ver = QPushButton("Abrir en el explorador")
+            ver.setAutoDefault(False)
+            ver.clicked.connect(lambda: mostrar_carpeta(self.carpeta))
+            pie.addWidget(ver)
+        layout.addSpacing(4)
+        layout.addLayout(pie)
+
+        botones = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botones.button(QDialogButtonBox.StandardButton.Ok).setText("Ejecutar")
+        botones.button(QDialogButtonBox.StandardButton.Ok).setDefault(True)
+        botones.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        botones.accepted.connect(self._aceptar)
+        botones.rejected.connect(self.reject)
+        layout.addWidget(botones)
+
+        self._preseleccionar(actual)
+
+    # ------------------------------------------------------------------ #
+    # lista de archivos de cada entrada
+
+    def _llenar(self, entrada: Entrada, combo: QComboBox) -> None:
+        try:
+            nombres = sorted(os.listdir(self.carpeta), key=_orden_natural)
+        except OSError:
+            nombres = []
+        for nombre in nombres:
+            ruta = os.path.join(self.carpeta, nombre)
+            if os.path.isfile(ruta) and _acepta(entrada, ruta):
+                combo.addItem(nombre, ruta)
+        # pestañas abiertas de otras carpetas, al final
+        for ruta in self._abiertas:
+            if _acepta(entrada, ruta) and self._indice(combo, ruta) < 0:
+                combo.addItem(f"{os.path.basename(ruta)}  (pestaña abierta)", ruta)
+
+    @staticmethod
+    def _indice(combo: QComboBox, ruta: str) -> int:
+        for i in range(combo.count()):
+            if _misma_ruta(combo.itemData(i), ruta):
+                return i
+        return -1
+
+    def _seleccionar(self, clave: str, ruta: str) -> None:
+        combo = self._combos.get(clave)
+        if combo is None or not ruta:
+            return
+        i = self._indice(combo, ruta)
+        if i < 0:
+            combo.addItem(os.path.basename(ruta), ruta)
+            i = combo.count() - 1
+        combo.setCurrentIndex(i)
+
+    def _preseleccionar(self, actual: Optional[str]) -> None:
+        """La pestaña actual se preselecciona si es de la carpeta del algoritmo
+        y sirve como alguna entrada; si no, queda el primer archivo de esa
+        carpeta (la pestaña sigue disponible al final de la lista)."""
+        if not actual or not _misma_ruta(os.path.dirname(actual), self.carpeta):
+            self._enlazar(self.algoritmo.entradas[0])
+            return
+        for entrada in self.algoritmo.entradas:
+            if _acepta(entrada, actual):
+                self._seleccionar(entrada.clave, actual)
+                self._enlazar(entrada)
+                return
+        self._enlazar(self.algoritmo.entradas[0])
+
+    def _enlazar(self, origen: Entrada) -> None:
+        """Análisis semántico: completa gramática / acciones / programa con
+        los archivos relacionados del que se acaba de elegir."""
+        if self._enlazando or "acciones" not in self._combos:
+            return
+        ruta = self._combos[origen.clave].currentData()
+        archivos = ArchivosPrueba.desde_ruta(ruta) if ruta else None
+        if archivos is None:
+            return
+        self._enlazando = True
+        try:
+            if origen.clave != "gramatica" and archivos.gramatica:
+                self._seleccionar("gramatica", archivos.gramatica)
+            if origen.clave != "acciones" and archivos.acciones:
+                self._seleccionar("acciones", archivos.acciones)
+            if origen.clave != "programa" and archivos.programas:
+                actual = self._combos["programa"].currentData() or ""
+                if not any(_misma_ruta(actual, p) for p in archivos.programas):
+                    self._seleccionar("programa", archivos.programas[0])
+        finally:
+            self._enlazando = False
+
+    def _examinar(self, entrada: Entrada) -> None:
+        combo = self._combos[entrada.clave]
+        inicio = combo.currentData() or self.carpeta
+        patrones = " ".join(f"*{ext}" for ext in entrada.extensiones)
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, entrada.etiqueta, inicio,
+            f"{entrada.etiqueta} ({patrones});;Todos los archivos (*)")
+        if ruta:
+            self._seleccionar(entrada.clave, ruta)
+
+    # ------------------------------------------------------------------ #
+
+    def _aceptar(self) -> None:
+        faltan = [e.etiqueta for e in self.algoritmo.entradas
+                  if not self._combos[e.clave].currentData()]
+        if faltan:
+            QMessageBox.warning(self, "Faltan entradas",
+                                "Elige: " + ", ".join(faltan))
+            return
+        self.accept()
+
+    def rutas(self) -> Dict[str, str]:
+        return {clave: combo.currentData() for clave, combo in self._combos.items()}

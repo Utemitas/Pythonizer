@@ -36,13 +36,10 @@ from anaSINanaSEM.primeros_siguientes.primeros import Primeros
 from anaSINanaSEM.primeros_siguientes.siguientes import Siguientes
 from anaSINanaSEM.anaSinLR import AnaSinLR
 from anaSINanaSEM.anaSem import AnaSemLR, ErrorAccionSemantica, TablaAcciones
-from anaSINanaSEM.anaSem.archivos_prueba import ArchivosPrueba, clasificar
 from ui.analizador_semantico_window import AnalizadorSemanticoWindow
 from ui.analizador_semantico_final_window import AnalizadorSemanticoFinalWindow
-
-
-# Carpeta de pruebas del proyecto: ../tests relativo a src/main.py
-TESTS_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "tests"))
+from ui.entradas_dialog import EntradasDialog
+from ui.fases import FASES, TESTS_DIR, Algoritmo, Fase
 
 
 def _icono_cerrar(color: str) -> QIcon:
@@ -240,12 +237,21 @@ class MainWindow(QMainWindow):
         view_menu.addAction(act_colors)
         
         
-        # --- Run ---
-        run_menu = menubar.addMenu("Run")
-        self.act_run = QAction("Transpile / Analyze", self)
+        # --- Fases del compilador: un menú por fase con sus algoritmos ---
+        self.act_run = QAction("Analizar…", self)
         self.act_run.setShortcut(QKeySequence("F5"))
         self.act_run.triggered.connect(self._on_run_clicked)
-        run_menu.addAction(self.act_run)
+        self.addAction(self.act_run)  # F5 funciona aunque no esté en un menú
+
+        for fase in FASES:
+            menu = menubar.addMenu(fase.nombre)
+            menu.setToolTipsVisible(True)
+            for algoritmo in fase.algoritmos:
+                accion = QAction(f"{algoritmo.nombre}…", self)
+                accion.setToolTip(algoritmo.descripcion)
+                accion.triggered.connect(
+                    lambda _, f=fase, a=algoritmo: self._ejecutar_algoritmo(f, a))
+                menu.addAction(accion)
 
         # --- Credits ---
         credits_menu = menubar.addMenu("Credits")
@@ -280,7 +286,7 @@ class MainWindow(QMainWindow):
 
     def _build_run_button(self):
         self.run_button = QToolButton()
-        self.run_button.setToolTip("Transpile (Java → Python)  —  F5")
+        self.run_button.setToolTip("Analizar: elegir fase y algoritmo  —  F5")
         self.run_button.setIconSize(QSize(16, 16))
         self.run_button.setFixedSize(30, 26)
         self.run_button.setAutoRaise(True)
@@ -302,56 +308,94 @@ class MainWindow(QMainWindow):
         painter.end()
         self.run_button.setIcon(QIcon(pix))
 
-    def _on_run_clicked(self):
-        editor = self._current_editor()
-        if editor is None:
-            QMessageBox.information(self, "Sin archivo", "Abre un archivo .java o .txt primero.")
-            return
+    # ------------------------------------------------------------------ #
+    # fases → algoritmo → entradas → ejecución
 
-        # Si ya hay una ventana de resultados abierta, se cierra y se vuelve a
-        # generar con el contenido actual del editor (así F5 siempre "re-corre").
+    def _on_run_clicked(self):
+        """F5: primero se elige la fase y luego el algoritmo de esa fase."""
+        self.palette.open_menu(
+            {fase.titulo: (lambda f=fase: self._elegir_algoritmo(f)) for fase in FASES},
+            placeholder="Elige la fase del compilador…",
+        )
+
+    def _elegir_algoritmo(self, fase: Fase) -> None:
+        self.palette.open_menu(
+            {a.nombre: (lambda a=a: self._ejecutar_algoritmo(fase, a))
+             for a in fase.algoritmos},
+            placeholder=f"{fase.nombre}: elige el algoritmo…",
+        )
+
+    def _ejecutar_algoritmo(self, fase: Fase, algoritmo: Algoritmo) -> None:
+        """Pide las entradas del algoritmo (de su carpeta de pruebas) y lo ejecuta."""
+        editor = self._current_editor()
+        actual = editor.property("file_path") if editor is not None else None
+        abiertas = [self.tabs.widget(i).property("file_path") or ""
+                    for i in range(self.tabs.count())]
+        dialogo = EntradasDialog(
+            self, fase, algoritmo, abiertas=abiertas, actual=actual,
+            mostrar_carpeta=self._mostrar_en_explorador,
+        )
+        if dialogo.exec() != QDialog.DialogCode.Accepted:
+            return
+        rutas = dialogo.rutas()
+
         if self._results_window is not None:
             self._results_window.close()
             self._results_window = None
 
-        path = editor.property("file_path") or ""
-        if path.lower().endswith(".txt"):
-            # un archivo de acciones (AccionesG1) o un programa (P1G1) va
-            # directo al análisis semántico con sus archivos relacionados
-            rol = clasificar(path)
-            if rol is not None and rol[0] in ("acciones", "programa"):
-                self._run_semantico(path)
-                return
-            # Las gramáticas no abren ventana: se muestra el panel flotante.
-            self._run_grammar(editor.toPlainText(), path)
-            return
+        ejecutores = {
+            "lexico_afd": lambda: self._show_lexer(rutas["programa"]),
+            "lexico_flex": lambda: self._show_flex_bison(rutas["programa"], FlexWindow),
+            "primeros_siguientes": lambda: self._show_primeros_siguientes(
+                self._leer_o_avisar(rutas["gramatica"])),
+            "coleccion_canonica": lambda: self._show_coleccion_canonica(
+                self._leer_o_avisar(rutas["gramatica"])),
+            "tabla_analisis": lambda: self._show_tabla_analisis(
+                self._leer_o_avisar(rutas["gramatica"])),
+            "sintactico_lr": lambda: self._show_analisis_sintactico(
+                rutas["gramatica"], rutas["programa"]),
+            "sintactico_bison": lambda: self._show_flex_bison(rutas["programa"], BisonWindow),
+            "sintactico_final": lambda: self._show_analizador_sintactico_final(
+                rutas["programa"]),
+            "semantico": lambda: self._analisis_semantico(
+                rutas["gramatica"], rutas["acciones"], rutas["programa"]),
+            "semantico_final": lambda: self._show_analizador_semantico_final(
+                rutas["programa"]),
+        }
+        ejecutores[algoritmo.id]()
 
-        self._run_java(editor, os.path.basename(path))
+    def _mostrar_en_explorador(self, carpeta: str) -> None:
+        self.explorer.open_folder(carpeta)
+        self.explorer.show()
 
-    def _run_java(self, editor: CodeEditor, programa: str) -> None:
-        """F5 sobre un .java: abre el panel flotante para elegir el analizador."""
-        self.palette.open_menu({
-            "Lexer": lambda: self._show_lexer(editor),
-            "Lexer con Flex": lambda: self._show_flex_bison(editor, programa, FlexWindow),
-            "Gramática con Bison": lambda: self._show_flex_bison(editor, programa, BisonWindow),
-            "Analizador Sintáctico Final": lambda: self._show_analizador_sintactico_final(
-                editor, programa
-            ),
-            "Analizador Semántico Final": lambda: self._show_analizador_semantico_final(
-                editor, programa
-            ),
-        })
+    def _leer_o_avisar(self, path: str) -> "str | None":
+        try:
+            return self._leer_archivo(path)
+        except OSError as e:
+            QMessageBox.warning(self, "No se pudo abrir el archivo", str(e))
+            return None
+
+    def _programa(self, path: str):
+        """(código, nombre, pestaña) del programa fuente; el código sale de la
+        pestaña si está abierta (con sus cambios sin guardar)."""
+        code = self._leer_o_avisar(path)
+        return code, os.path.basename(path), self._pestana_de(path)
 
     @staticmethod
-    def _marcar_errores_lexicos(editor: CodeEditor, errores) -> None:
+    def _marcar_errores_lexicos(editor: "CodeEditor | None", errores) -> None:
+        if editor is None:
+            return
         editor.set_diagnostics(
             Diagnostico(e.linea, e.columna, f"{e.mensaje}: {e.lexema}", len(e.lexema))
             for e in errores
         )
 
-    def _show_lexer(self, editor: CodeEditor) -> None:
+    def _show_lexer(self, path: str) -> None:
+        code, _, editor = self._programa(path)
+        if code is None:
+            return
         try:
-            window = self._build_lexer_window(editor.toPlainText())
+            window = self._build_lexer_window(code)
         except Exception as e:  # que un error del análisis no tumbe la aplicación
             QMessageBox.critical(self, "Error al analizar", f"{type(e).__name__}: {e}")
             return
@@ -363,19 +407,26 @@ class MainWindow(QMainWindow):
         self.lexer.lexerFuente(code)
         return LexerWindow(None, self.lexer.reporte())
 
-    def _show_flex_bison(self, editor: CodeEditor, programa: str, ventana) -> None:
+    def _show_flex_bison(self, path: str, ventana) -> None:
+        code, programa, editor = self._programa(path)
+        if code is None:
+            return
         try:
-            resultado = analizar_flex_bison(editor.toPlainText(), solo_lexer=ventana is FlexWindow)
+            resultado = analizar_flex_bison(code, solo_lexer=ventana is FlexWindow)
         except ErrorFlexBison as e:
             QMessageBox.critical(self, "Error con Flex/Bison", str(e))
             return
         except Exception as e:  # que un error del análisis no tumbe la aplicación
             QMessageBox.critical(self, "Error al analizar", f"{type(e).__name__}: {e}")
             return
-        editor.set_diagnostics(diagnosticos(resultado))
+        if editor is not None:
+            editor.set_diagnostics(diagnosticos(resultado))
         self._mostrar_resultado(ventana(None, resultado, programa))
 
-    def _show_analizador_sintactico_final(self, editor: CodeEditor, programa: str) -> None:
+    def _show_analizador_sintactico_final(self, path: str) -> None:
+        code, programa, editor = self._programa(path)
+        if code is None:
+            return
         ruta_gramatica = os.path.join(
             os.path.dirname(__file__), "..", "anaSINanaSEM", "Gramatica Java", "GramaticaJava.txt"
         )
@@ -383,7 +434,7 @@ class MainWindow(QMainWindow):
             gramatica = Gramatica()
             gramatica.cargar_desde_txt(os.path.normpath(ruta_gramatica))
             lexer = Lexer()
-            tokens = lexer.lexerFuente(editor.toPlainText())
+            tokens = lexer.lexerFuente(code)
             self._marcar_errores_lexicos(editor, lexer.tablaErrores)
 
             primeros = Primeros(gramatica)
@@ -427,10 +478,11 @@ class MainWindow(QMainWindow):
             )
         )
 
-    def _show_analizador_semantico_final(
-        self, editor: CodeEditor, programa: str
-    ) -> None:
+    def _show_analizador_semantico_final(self, path: str) -> None:
         """Analiza un archivo Java usando la gramática y las acciones Java fijas."""
+        code, programa, editor = self._programa(path)
+        if code is None:
+            return
         carpeta = os.path.normpath(os.path.join(
             os.path.dirname(__file__),
             "..",
@@ -444,7 +496,7 @@ class MainWindow(QMainWindow):
             textos = {
                 "gramatica": self._leer_archivo(ruta_gramatica),
                 "acciones": self._leer_archivo(ruta_acciones),
-                "programa": editor.toPlainText(),
+                "programa": code,
             }
         except OSError as error:
             QMessageBox.warning(
@@ -531,6 +583,8 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _marcar_error_sintactico_final(editor, errores, analizador, errores_lexicos):
+        if editor is None:
+            return
         diagnosticos = [
             Diagnostico(error.linea, error.columna, f"{error.mensaje}: {error.lexema}",
                         len(error.lexema))
@@ -544,70 +598,8 @@ class MainWindow(QMainWindow):
         if diagnosticos:
             editor.set_diagnostics(diagnosticos)
 
-    def _run_grammar(self, text: str, path: str = "") -> None:
-        """F5 sobre un .txt: abre el panel flotante para elegir qué mostrar.
-        La gramática se carga del texto del editor (incluye cambios sin guardar)
-        solo cuando se elige una opción.
-
-        Para agregar otro análisis basta con añadir una entrada aquí."""
-        opciones = {
-            "Primeros y Siguientes": lambda: self._show_primeros_siguientes(text),
-            "Colección canónica": lambda: self._show_coleccion_canonica(text),
-            "Tabla de análisis sintáctico": lambda: self._show_tabla_analisis(text),
-            "Análisis sintáctico": lambda: self._show_analisis_sintactico(text),
-        }
-        if path:
-            opciones["Análisis semántico"] = lambda: self._run_semantico(path)
-        self.palette.open_menu(opciones)
-
     # ------------------------------------------------------------------ #
-    # análisis semántico (gramática + acciones + programa de una carpeta)
-
-    def _run_semantico(self, path: str) -> None:
-        """Desde la gramática, las acciones o un programa, busca los otros dos
-        archivos en la misma carpeta (G1 / AccionesG1 / P1G1, o gramaticaE /
-        accionesE / codigoE1). Lo que no encuentre lo pide con un diálogo."""
-        carpeta = os.path.dirname(path)
-        archivos = ArchivosPrueba.desde_ruta(path) or ArchivosPrueba(carpeta, "")
-        rol = clasificar(path)
-        if archivos.gramatica is None and (rol is None or rol[0] == "gramatica"):
-            archivos.gramatica = path
-
-        archivos.gramatica = archivos.gramatica or self._pedir_txt(
-            "Gramática para el análisis semántico", carpeta)
-        if not archivos.gramatica:
-            return
-        archivos.acciones = archivos.acciones or self._pedir_txt(
-            f"Acciones semánticas de {os.path.basename(archivos.gramatica)}", carpeta)
-        if not archivos.acciones:
-            return
-
-        if rol is not None and rol[0] == "programa":
-            self._analisis_semantico(archivos.gramatica, archivos.acciones, path)
-            return
-
-        opciones = {
-            os.path.basename(programa): (
-                lambda programa=programa: self._analisis_semantico(
-                    archivos.gramatica, archivos.acciones, programa))
-            for programa in archivos.programas
-        }
-
-        def elegir():
-            programa = self._pedir_txt("Programa fuente", carpeta)
-            if programa:
-                self._analisis_semantico(archivos.gramatica, archivos.acciones, programa)
-
-        if not opciones:
-            elegir()
-            return
-        opciones["Elegir archivo…"] = elegir
-        self.palette.open_menu(opciones)
-
-    def _pedir_txt(self, titulo: str, carpeta: str) -> str:
-        path, _ = QFileDialog.getOpenFileName(
-            self, titulo, carpeta, "Texto (*.txt);;Todos los archivos (*)")
-        return path
+    # análisis semántico (gramática + acciones + programa)
 
     def _pestana_de(self, path: str) -> "CodeEditor | None":
         for i in range(self.tabs.count()):
@@ -701,7 +693,10 @@ class MainWindow(QMainWindow):
 
     def _cargar_gramatica(self, text: str) -> "Gramatica | None":
         """Gramatica solo sabe leer desde un archivo, así que se usa uno temporal.
-        Si hay error avisa al usuario y devuelve None."""
+        Si hay error avisa al usuario y devuelve None (también si no se pudo
+        leer el archivo, es decir, si text es None)."""
+        if text is None:
+            return None
         tmp_path = None
         try:
             with tempfile.NamedTemporaryFile(
@@ -814,11 +809,10 @@ class MainWindow(QMainWindow):
 
         self._mostrar_resultado(TablaAnalisisWindow(None, tabla))
 
-    def _show_analisis_sintactico(self, text: str) -> None:
-        """Analiza un programa .java con la gramática del editor. El programa
-        se elige de las pestañas .java abiertas (con sus cambios sin guardar)
-        o de un archivo."""
-        gramatica = self._cargar_gramatica(text)
+    def _show_analisis_sintactico(self, ruta_gramatica: str, ruta_programa: str) -> None:
+        """Analiza un programa fuente con la gramática elegida."""
+        texto = self._leer_o_avisar(ruta_gramatica)
+        gramatica = self._cargar_gramatica(texto) if texto is not None else None
         if gramatica is None:
             return
 
@@ -830,48 +824,10 @@ class MainWindow(QMainWindow):
             )
             return
 
-        # el diálogo de archivo abre en la carpeta de la gramática (ahí suelen estar sus P*.java)
-        editor = self._current_editor()
-        carpeta = os.path.dirname(editor.property("file_path") or "") if editor else ""
-
-        opciones = {}
-        for i in range(self.tabs.count()):
-            tab = self.tabs.widget(i)
-            path = tab.property("file_path") or ""
-            if path.lower().endswith(".java"):
-                nombre = os.path.basename(path)
-                if nombre in opciones:
-                    nombre = path
-                opciones[nombre] = lambda path=path: self._analizar_pestana(gramatica, path)
-        elegir = lambda: self._elegir_programa(gramatica, carpeta)
-
-        if not opciones:
-            elegir()
+        code, programa, editor = self._programa(ruta_programa)
+        if code is None:
             return
-        opciones["Elegir archivo .java…"] = elegir
-        self.palette.open_menu(opciones)
-
-    def _analizar_pestana(self, gramatica, path: str) -> None:
-        # se busca la pestaña al elegir (no se guarda el widget en el menú)
-        for i in range(self.tabs.count()):
-            tab = self.tabs.widget(i)
-            if tab.property("file_path") == path:
-                self._run_analisis_sintactico(
-                    gramatica, tab.toPlainText(), os.path.basename(path), tab)
-                return
-
-    def _elegir_programa(self, gramatica, carpeta: str) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Programa a analizar", carpeta, "Java (*.java);;Todos los archivos (*)")
-        if not path:
-            return
-        try:
-            with open(path, encoding="utf-8") as f:
-                code = f.read()
-        except OSError as e:
-            QMessageBox.warning(self, "No se pudo abrir el archivo", str(e))
-            return
-        self._run_analisis_sintactico(gramatica, code, os.path.basename(path))
+        self._run_analisis_sintactico(gramatica, code, programa, editor)
 
     @staticmethod
     def _token_del_error(analizador):
