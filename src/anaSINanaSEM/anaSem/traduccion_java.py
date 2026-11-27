@@ -258,6 +258,12 @@ def java_while(condicion, cuerpo):
 
 
 @registrar_funcion
+def java_do_while(condicion, cuerpo):
+    contenido = juntar(cuerpo, "\nif not (", condicion, "):\n    break")
+    return f"while True:\n{bloque_java(contenido)}"
+
+
+@registrar_funcion
 def java_for(inicio, condicion, actualiza, cuerpo):
     inicio = _texto(inicio).strip()
     condicion = _texto(condicion).strip()

@@ -128,6 +128,8 @@ SentCer → if ( Exp ) SentCer else SentCer
 {SentCer0.trad = java_if(Exp.trad, SentCer1.trad, SentCer2.trad)}
 SentCer → while ( Exp ) SentCer
 {SentCer0.trad = java_while(Exp.trad, SentCer1.trad)}
+SentCer → do SentCer while ( Exp ) ;
+{SentCer0.trad = java_do_while(Exp.trad, SentCer1.trad)}
 SentCer → for ( CabFor ) SentCer
 {SentCer0.trad = java_for_cab(CabFor.trad, SentCer1.trad)}
 SentAb → if ( Exp ) Sent
@@ -136,6 +138,8 @@ SentAb → if ( Exp ) SentCer else SentAb
 {SentAb0.trad = java_if(Exp.trad, SentCer.trad, SentAb1.trad)}
 SentAb → while ( Exp ) SentAb
 {SentAb0.trad = java_while(Exp.trad, SentAb1.trad)}
+SentAb → do SentAb while ( Exp ) ;
+{SentAb0.trad = java_do_while(Exp.trad, SentAb1.trad)}
 SentAb → for ( CabFor ) SentAb
 {SentAb0.trad = java_for_cab(CabFor.trad, SentAb1.trad)}
 SentSim → ;

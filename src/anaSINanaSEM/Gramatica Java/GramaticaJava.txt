@@ -28,8 +28,8 @@ Inic -> Exp | InicArr
 InicArr -> { } | { ListInic } | { ListInic , }
 ListInic -> Inic | ListInic , Inic
 Sent -> SentCer | SentAb
-SentCer -> SentSim | if ( Exp ) SentCer else SentCer | while ( Exp ) SentCer | for ( CabFor ) SentCer
-SentAb -> if ( Exp ) Sent | if ( Exp ) SentCer else SentAb | while ( Exp ) SentAb | for ( CabFor ) SentAb
+SentCer -> SentSim | if ( Exp ) SentCer else SentCer | while ( Exp ) SentCer | do SentCer while ( Exp ) ; | for ( CabFor ) SentCer
+SentAb -> if ( Exp ) Sent | if ( Exp ) SentCer else SentAb | while ( Exp ) SentAb | do SentAb while ( Exp ) ; | for ( CabFor ) SentAb
 SentSim -> ; | Bloque | Exp ; | SentSwitch | return ; | return Exp ; | break ; | continue ; | SentTry
 CabFor -> ForInit ; ExpOp ; ForUpd | Tipo Ident : Exp
 ForInit -> ε | ListExp | DeclVarL
