@@ -7,6 +7,7 @@ public class test1 {
         float c = 2.5f, d = 3.5f;
         double e = 4.5, f = 5.5;
         char g = 'A', h = 'B';
+        double h = e + f;
         System.out.print("Float values: " + c + ", " + d + "\n");
         String str1 = "Hello";
         if (str1.equals("Hello")) {

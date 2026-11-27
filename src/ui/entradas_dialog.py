@@ -14,7 +14,7 @@ import os
 from typing import Callable, Dict, Iterable, Optional
 
 from PyQt6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout,
+    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout,
     QLabel, QMessageBox, QPushButton, QVBoxLayout,
 )
 
@@ -39,10 +39,11 @@ def _acepta(entrada: Entrada, ruta: str) -> bool:
 class EntradasDialog(QDialog):
     def __init__(self, parent, fase: Fase, algoritmo: Algoritmo,
                  abiertas: Iterable[str] = (), actual: Optional[str] = None,
-                 mostrar_carpeta: Optional[Callable[[str], None]] = None):
+                 abrir_archivo: Optional[Callable[[str], None]] = None):
         super().__init__(parent)
         self.algoritmo = algoritmo
         self.carpeta = algoritmo.carpeta_abs
+        self._abrir_archivo = abrir_archivo
         if not os.path.isdir(self.carpeta):
             self.carpeta = TESTS_DIR
         self._abiertas = [r for r in abiertas if r]
@@ -54,7 +55,7 @@ class EntradasDialog(QDialog):
         self.setStyleSheet(f"""
             QLabel#fase {{ color: {MUTED_TEXT}; font-size: 11px; }}
             QLabel#titulo {{ font-size: 16px; font-weight: 600; }}
-            QLabel#descripcion, QLabel#carpeta {{ color: {MUTED_TEXT}; }}
+            QLabel#descripcion {{ color: {MUTED_TEXT}; }}
             QComboBox {{
                 border: 1px solid #cecece; border-radius: 2px; padding: 3px 6px;
                 min-height: 20px; font-size: 13px;
@@ -95,20 +96,15 @@ class EntradasDialog(QDialog):
             boton.setAutoDefault(False)
             boton.clicked.connect(lambda _, e=entrada: self._examinar(e))
             grid.addWidget(boton, fila, 2)
+            abrir = QPushButton("Abrir")
+            abrir.setAutoDefault(False)
+            abrir.setEnabled(bool(combo.currentData()))
+            combo.currentIndexChanged.connect(
+                lambda _, b=abrir, c=combo: b.setEnabled(bool(c.currentData()))
+            )
+            abrir.clicked.connect(lambda _, e=entrada: self._abrir(e))
+            grid.addWidget(abrir, fila, 3)
         layout.addLayout(grid)
-
-        pie = QHBoxLayout()
-        rel = os.path.relpath(self.carpeta, os.path.dirname(TESTS_DIR))
-        lbl_carpeta = QLabel(f"Carpeta de entradas: {rel}")
-        lbl_carpeta.setObjectName("carpeta")
-        pie.addWidget(lbl_carpeta, 1)
-        if mostrar_carpeta is not None:
-            ver = QPushButton("Abrir en el explorador")
-            ver.setAutoDefault(False)
-            ver.clicked.connect(lambda: mostrar_carpeta(self.carpeta))
-            pie.addWidget(ver)
-        layout.addSpacing(4)
-        layout.addLayout(pie)
 
         botones = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -200,6 +196,12 @@ class EntradasDialog(QDialog):
             f"{entrada.etiqueta} ({patrones});;Todos los archivos (*)")
         if ruta:
             self._seleccionar(entrada.clave, ruta)
+
+    def _abrir(self, entrada: Entrada) -> None:
+        ruta = self._combos[entrada.clave].currentData()
+        if ruta and self._abrir_archivo is not None:
+            self._abrir_archivo(ruta)
+            self.reject()
 
     # ------------------------------------------------------------------ #
 

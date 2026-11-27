@@ -1,10 +1,11 @@
 import os
+import sys
 import tempfile
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QSplitter, QTabWidget, QToolButton,
     QFileDialog, QMessageBox, QDialog, QLabel
 )
-from PyQt6.QtCore import Qt, QSize, QPoint, QPointF, QRectF
+from PyQt6.QtCore import Qt, QSize, QPoint, QPointF, QRectF, qInstallMessageHandler
 from PyQt6.QtGui import (
     QAction, QKeySequence, QIcon, QPixmap, QPainter, QPolygon, QColor, QPen, QFont
 )
@@ -40,6 +41,18 @@ from ui.analizador_semantico_window import AnalizadorSemanticoWindow
 from ui.analizador_semantico_final_window import AnalizadorSemanticoFinalWindow
 from ui.entradas_dialog import EntradasDialog
 from ui.fases import FASES, TESTS_DIR, Algoritmo, Fase
+
+_qt_message_handler_anterior = None
+_qt_message_handler_instalado = False
+
+
+def _filtrar_aviso_grab_mouse(tipo, contexto, mensaje):
+    if "This plugin supports grabbing the mouse only for popup windows" in str(mensaje):
+        return
+    if _qt_message_handler_anterior is not None:
+        _qt_message_handler_anterior(tipo, contexto, mensaje)
+    else:
+        sys.stderr.write(f"{mensaje}\n")
 
 
 def _icono_cerrar(color: str) -> QIcon:
@@ -128,12 +141,19 @@ class EditorTabs(QTabWidget):
 
 class MainWindow(QMainWindow):
     def __init__(self):
+        global _qt_message_handler_anterior, _qt_message_handler_instalado
+        if not _qt_message_handler_instalado:
+            _qt_message_handler_anterior = qInstallMessageHandler(
+                _filtrar_aviso_grab_mouse
+            )
+            _qt_message_handler_instalado = True
         super().__init__()
         self.setWindowTitle("Pythonizer — Java to Python Transpiler")
         self.resize(1300, 850)
 
         self._open_tabs: dict[str, int] = {}  # path -> tab index
         self._results_window: ResultsWindow | None = None
+        self._algoritmo_seleccionado: tuple[Fase, Algoritmo] | None = None
         self.settings = AppSettings()
         self.colors = self.settings.get_colors()
         self.lexer = Lexer()
@@ -250,7 +270,7 @@ class MainWindow(QMainWindow):
                 accion = QAction(f"{algoritmo.nombre}…", self)
                 accion.setToolTip(algoritmo.descripcion)
                 accion.triggered.connect(
-                    lambda _, f=fase, a=algoritmo: self._ejecutar_algoritmo(f, a))
+                    lambda _, f=fase, a=algoritmo: self._seleccionar_algoritmo(f, a))
                 menu.addAction(accion)
 
         # --- Credits ---
@@ -259,27 +279,10 @@ class MainWindow(QMainWindow):
         self.act_credits.triggered.connect(self._show_credits)
         credits_menu.addAction(self.act_credits)
         
-        # --- Open Current Source Folder ---
-        open_folder_menu = menubar.addMenu("Open Current Source Folder")
-        self.act_open_current_folder = QAction("Open Current Source Folder", self)
-        self.act_open_current_folder.setShortcut(QKeySequence("Ctrl+Shift+O"))
-        self.act_open_current_folder.triggered.connect(self._open_current_source_folder)
-        open_folder_menu.addAction(self.act_open_current_folder)
-
         # atajos que se muestran en el editor vacío
         self.tabs.set_watermark([
-            self._act_open_folder, self._act_open_file, self.act_open_current_folder,
-            self.act_toggle_explorer, self.act_run,
+            self._act_open_folder, self._act_open_file, self.act_toggle_explorer, self.act_run,
         ], self.colors["text_color"])
-
-    def _open_current_source_folder(self):
-        """Abre en el explorer la carpeta de pruebas del proyecto (../tests desde main.py)."""
-        if not os.path.isdir(TESTS_DIR):
-            QMessageBox.warning(self, "Carpeta no encontrada",
-                                f"No existe la carpeta de pruebas:\n{TESTS_DIR}")
-            return
-        self.explorer.open_folder(TESTS_DIR)
-        self.explorer.show()
 
     # ------------------------------------------------------------------ #
     # botón "play" (transpilar) en la esquina superior derecha
@@ -312,7 +315,10 @@ class MainWindow(QMainWindow):
     # fases → algoritmo → entradas → ejecución
 
     def _on_run_clicked(self):
-        """F5: primero se elige la fase y luego el algoritmo de esa fase."""
+        """Inicia el algoritmo seleccionado o permite elegir uno para la próxima vez."""
+        if self._algoritmo_seleccionado is not None:
+            self._ejecutar_algoritmo(*self._algoritmo_seleccionado)
+            return
         self.palette.open_menu(
             {fase.titulo: (lambda f=fase: self._elegir_algoritmo(f)) for fase in FASES},
             placeholder="Elige la fase del compilador…",
@@ -320,10 +326,24 @@ class MainWindow(QMainWindow):
 
     def _elegir_algoritmo(self, fase: Fase) -> None:
         self.palette.open_menu(
-            {a.nombre: (lambda a=a: self._ejecutar_algoritmo(fase, a))
+            {a.nombre: (lambda a=a: self._seleccionar_algoritmo(fase, a))
              for a in fase.algoritmos},
             placeholder=f"{fase.nombre}: elige el algoritmo…",
         )
+
+    def _seleccionar_algoritmo(self, fase: Fase, algoritmo: Algoritmo) -> None:
+        """Selecciona la tarea y muestra su carpeta de pruebas sin iniciarla."""
+        seleccion = (fase, algoritmo)
+        if seleccion != self._algoritmo_seleccionado:
+            if not self._cerrar_archivos_abiertos():
+                return
+        self._algoritmo_seleccionado = (fase, algoritmo)
+        carpeta = algoritmo.carpeta_abs
+        if not os.path.isdir(carpeta):
+            carpeta = TESTS_DIR
+        self.explorer.open_folder(carpeta)
+        self.explorer.show()
+        self.run_button.setToolTip(f"Iniciar {algoritmo.nombre}  —  F5")
 
     def _ejecutar_algoritmo(self, fase: Fase, algoritmo: Algoritmo) -> None:
         """Pide las entradas del algoritmo (de su carpeta de pruebas) y lo ejecuta."""
@@ -333,8 +353,10 @@ class MainWindow(QMainWindow):
                     for i in range(self.tabs.count())]
         dialogo = EntradasDialog(
             self, fase, algoritmo, abiertas=abiertas, actual=actual,
-            mostrar_carpeta=self._mostrar_en_explorador,
+            abrir_archivo=self.open_file,
         )
+        self.explorer.open_folder(dialogo.carpeta)
+        self.explorer.show()
         if dialogo.exec() != QDialog.DialogCode.Accepted:
             return
         rutas = dialogo.rutas()
@@ -363,10 +385,6 @@ class MainWindow(QMainWindow):
                 rutas["programa"]),
         }
         ejecutores[algoritmo.id]()
-
-    def _mostrar_en_explorador(self, carpeta: str) -> None:
-        self.explorer.open_folder(carpeta)
-        self.explorer.show()
 
     def _leer_o_avisar(self, path: str) -> "str | None":
         try:
@@ -865,11 +883,14 @@ class MainWindow(QMainWindow):
             return
 
         # un error sintáctico no es un fallo: la traza queda registrada hasta ahí
+        errores_sintacticos = []
         try:
             aceptada, mensaje = analizador.analizar(mostrar=False), ""
         except SyntaxError as e:
             aceptada, mensaje = False, str(e)
             token = self._token_del_error(analizador)
+            linea, columna = (token.linea, token.columna) if token else (0, 0)
+            errores_sintacticos.append((linea, columna, mensaje))
             if editor is not None and token is not None:
                 editor.set_diagnostics([
                     Diagnostico(token.linea, token.columna, mensaje, len(token.lexema))
@@ -879,8 +900,22 @@ class MainWindow(QMainWindow):
                 self, "Error en el análisis sintáctico", f"{type(e).__name__}: {e}")
             return
 
+        if aceptada and lexer.tablaErrores:
+            mensaje = (
+                f"El análisis sintáctico terminó, pero se encontraron "
+                f"{len(lexer.tablaErrores)} error(es) léxico(s)."
+            )
         self._mostrar_resultado(
-            AnalisisSintacticoWindow(None, analizador, aceptada, mensaje, programa))
+            AnalisisSintacticoWindow(
+                None,
+                analizador,
+                aceptada and not lexer.tablaErrores,
+                mensaje,
+                programa,
+                errores_lexicos=lexer.tablaErrores,
+                errores_sintacticos=errores_sintacticos,
+            )
+        )
 
     # ------------------------------------------------------------------ #
     # tema / colores
@@ -1037,6 +1072,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Error al abrir", str(e))
             return
 
+        editor.document().setModified(False)
         editor.setProperty("file_path", path)
         editor.cursorPositionChanged.connect(self._update_status_bar)
         filename = os.path.basename(path)
@@ -1069,6 +1105,34 @@ class MainWindow(QMainWindow):
             if i > index:
                 self._open_tabs[p] = i - 1
 
+    def _cerrar_archivos_abiertos(self) -> bool:
+        """Cierra las pestañas al cambiar de tarea, preguntando por cambios sin guardar."""
+        while self.tabs.count():
+            editor = self.tabs.widget(0)
+            if editor.document().isModified():
+                respuesta = QMessageBox.question(
+                    self,
+                    "Cambios sin guardar",
+                    f"¿Guardar los cambios de {os.path.basename(editor.property('file_path') or 'archivo')} antes de cerrar?",
+                    QMessageBox.StandardButton.Save
+                    | QMessageBox.StandardButton.Discard
+                    | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Save,
+                )
+                if respuesta == QMessageBox.StandardButton.Cancel:
+                    return False
+                if respuesta == QMessageBox.StandardButton.Save:
+                    path = editor.property("file_path")
+                    try:
+                        with open(path, "w", encoding="utf-8") as archivo:
+                            archivo.write(editor.toPlainText())
+                    except OSError as error:
+                        QMessageBox.warning(self, "No se pudo guardar el archivo", str(error))
+                        return False
+                    editor.document().setModified(False)
+            self._close_tab(0)
+        return True
+
     def _current_editor(self) -> CodeEditor | None:
         return self.tabs.currentWidget()
 
@@ -1082,6 +1146,7 @@ class MainWindow(QMainWindow):
             return
         with open(path, "w", encoding="utf-8") as f:
             f.write(editor.toPlainText())
+        editor.document().setModified(False)
 
     def save_current_file_as(self):
         editor = self._current_editor()
@@ -1095,6 +1160,7 @@ class MainWindow(QMainWindow):
                 path += ".txt" if "*.txt" in selected else ".java"
             with open(path, "w", encoding="utf-8") as f:
                 f.write(editor.toPlainText())
+            editor.document().setModified(False)
             editor.setProperty("file_path", path)
             index = self.tabs.currentIndex()
             self.tabs.setTabText(index, os.path.basename(path))

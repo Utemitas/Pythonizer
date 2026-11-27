@@ -76,10 +76,12 @@ class AnalizadorSemanticoWindow(ResultsWindow):
 
         if solo_final:
             paginas = [
+                ("Código original", self._pagina_texto(textos.get("programa", ""))),
                 ("Tokens", self._pagina_tokens(tokens)),
                 ("Tabla LR", self._pagina_tabla(tabla)),
                 ("Corrida", self._pagina_corrida(analizador, aceptada)),
-                ("Resultado", self._pagina_resultado(analizador)),
+                ("Traducción", self._pagina_traduccion(analizador)),
+                ("Árbol de análisis", self._pagina_arbol(analizador)),
                 ("Tabla de Símbolos", self._pagina_tabla_simbolos(analizador)),
                 ("Errores", self._pagina_errores(
                     errores_lexicos, errores_sintacticos, errores_semanticos)),
@@ -173,19 +175,38 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
-        raiz = getattr(analizador, "raiz", None)
-        traduccion = getattr(analizador, "traduccion", None)
-
         layout.addWidget(self._titulo("Traducción"))
-        vista = self._pagina_texto(
-            traduccion if isinstance(traduccion, str)
-            else (formatear_valor(traduccion) if traduccion is not None
-                  else "(sin traducción: el análisis no terminó o la gramática no calcula trad)")
-        )
+        vista = self._pagina_traduccion(analizador)
         vista.setMaximumHeight(170)
         layout.addWidget(vista)
 
         layout.addWidget(self._titulo("Árbol de análisis anotado"))
+        layout.addWidget(self._vista_arbol(analizador), 1)
+        return pagina
+
+    @staticmethod
+    def _texto_traduccion(analizador):
+        traduccion = getattr(analizador, "traduccion", None)
+        return (
+            traduccion if isinstance(traduccion, str)
+            else (formatear_valor(traduccion) if traduccion is not None
+                  else "(sin traducción: el análisis no terminó o la gramática no calcula trad)")
+        )
+
+    def _pagina_traduccion(self, analizador):
+        return self._pagina_texto(self._texto_traduccion(analizador))
+
+    def _pagina_arbol(self, analizador):
+        pagina = QWidget()
+        layout = QVBoxLayout(pagina)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        layout.addWidget(self._titulo("Árbol de análisis anotado"))
+        layout.addWidget(self._vista_arbol(analizador), 1)
+        return pagina
+
+    def _vista_arbol(self, analizador):
+        raiz = getattr(analizador, "raiz", None)
         arbol = QTreeWidget()
         arbol.setObjectName("arbolSemantico")
         arbol.setHeaderLabels(["Símbolo", "Atributos", "Tokens que cubre"])
@@ -199,8 +220,7 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         encabezado.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         encabezado.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         encabezado.setStretchLastSection(True)
-        layout.addWidget(arbol, 1)
-        return pagina
+        return arbol
 
     def _item_arbol(self, nodo):
         if nodo.es_hoja:
