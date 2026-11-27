@@ -509,6 +509,10 @@ def java_clase(nombre, cuerpo):
 
     def reemplazar_constructor(coincidencia):
         parametros = coincidencia.group(1).strip()
+        if parametros == "self":
+            parametros = ""
+        elif parametros.startswith("self, "):
+            parametros = parametros[len("self, "):]
         if parametros:
             return f"def __init__(self, {parametros}):"
         return "def __init__(self):"

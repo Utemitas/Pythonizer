@@ -54,6 +54,8 @@ Mods → Mods Mod
 {Mods0.trad = juntar(Mods1.trad, Mod.trad)}
 Mod → public
 {Mod.trad = ""}
+Mod → private
+{Mod.trad = ""}
 Mod → static
 {Mod.trad = "static"}
 Mod → final

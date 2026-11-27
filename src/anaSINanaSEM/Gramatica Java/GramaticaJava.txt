@@ -1,5 +1,5 @@
 Comp ListDecTipo DecTipo Ident Nombre TipoPrim TipoBase Tipo Dims Mods Mod CuerpoCl ListMiem Miembro ListParamOp ListParam Param Bloque ListSentB SentB DeclVarL ListDecl Decl Inic InicArr ListInic Sent SentCer SentAb SentSim CabFor ForInit ForUpd ExpOp SentSwitch GpsSwitch GpSwitch EtqSwitch SentTry ListCatch Catch ClFinally ListExp ArgsOp Exp Asig OpAsig Izq ExpCond ExpOrLog ExpAndLog ExpOrBit ExpXor ExpAndBit ExpIgual ExpRel ExpDesp ExpAdit ExpMult ExpUn Conv ExpPost Prim Lit AccCampo AccArr LlamMet LlamSal FlujoSal MetSal MetScan EntStd NuevoObj NuevoArr ListDimExp
-class try catch finally if else while do for switch case default return break continue new this void byte short int long char float double boolean String Scanner System out in print println printf next nextLine nextInt nextLong nextShort nextByte nextFloat nextDouble nextBoolean nextBigInteger nextBigDecimal true false null args public static final id nint nlong nfloat ndouble cadena caracter + - * / % ++ -- ! ~ == != < > <= >= && or_log & or_bit ^ << >> >>> = += -= *= /= %= &= or_asig ^= <<= >>= >>>= ? : . , ; ( ) [ ] { }
+class try catch finally if else while do for switch case default return break continue new this void byte short int long char float double boolean String Scanner System out in print println printf next nextLine nextInt nextLong nextShort nextByte nextFloat nextDouble nextBoolean nextBigInteger nextBigDecimal true false null args public private static final id nint nlong nfloat ndouble cadena caracter + - * / % ++ -- ! ~ == != < > <= >= && or_log & or_bit ^ << >> >>> = += -= *= /= %= &= or_asig ^= <<= >>= >>>= ? : . , ; ( ) [ ] { }
 Comp' -> Comp $
 Comp -> ListDecTipo
 ListDecTipo -> ε | ListDecTipo DecTipo
@@ -11,7 +11,7 @@ TipoBase -> TipoPrim | Nombre | String | Scanner
 Tipo -> TipoBase | TipoBase Dims
 Dims -> [ ] | Dims [ ]
 Mods -> ε | Mods Mod
-Mod -> public | static | final
+Mod -> public | private | static | final
 CuerpoCl -> { ListMiem }
 ListMiem -> ε | ListMiem Miembro
 Miembro -> Mods Tipo Ident ( ListParamOp ) Bloque | Mods void Ident ( ListParamOp ) Bloque | Mods Ident ( ListParamOp ) Bloque | Mods Tipo ListDecl ;
