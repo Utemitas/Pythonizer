@@ -42,6 +42,10 @@ from ui.analizador_semantico_final_window import AnalizadorSemanticoFinalWindow
 from ui.entradas_dialog import EntradasDialog
 from ui.fases import FASES, TESTS_DIR, Algoritmo, Fase
 
+RESULTADOS_COMPILADOR_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "Resultados_Compilador")
+)
+
 _qt_message_handler_anterior = None
 _qt_message_handler_instalado = False
 
@@ -574,6 +578,47 @@ class MainWindow(QMainWindow):
             lexer.tablaErrores,
         )
 
+        traduccion = analizador.traduccion
+        ruta_resultado = None
+        if aceptada and not errores_sintacticos and not lexer.tablaErrores:
+            if isinstance(traduccion, str):
+                nombre_resultado = (
+                    os.path.splitext(os.path.basename(os.path.abspath(path)))[0]
+                    + "_resultado.py"
+                )
+                ruta_resultado = os.path.join(
+                    RESULTADOS_COMPILADOR_DIR, nombre_resultado
+                )
+                try:
+                    os.makedirs(RESULTADOS_COMPILADOR_DIR, exist_ok=True)
+                    with open(ruta_resultado, "w", encoding="utf-8", newline="\n") as archivo:
+                        archivo.write(traduccion)
+                except OSError as error:
+                    QMessageBox.warning(
+                        self,
+                        "No se pudo guardar la traducción",
+                        f"No se pudo guardar {ruta_resultado}:\n{error}",
+                    )
+                    ruta_resultado = None
+
+        if ruta_resultado:
+            mensaje_resultado = (
+                "EL RESULTADO FUE GUARDADO EN LA CARPETA:\n"
+                f"{os.path.dirname(ruta_resultado)}"
+            )
+        elif not aceptada or errores_sintacticos or lexer.tablaErrores:
+            mensaje_resultado = (
+                "EL RESULTADO NO SE GUARDÓ PORQUE EL PROGRAMA TIENE "
+                "ERRORES LÉXICOS O SINTÁCTICOS."
+            )
+        elif not isinstance(traduccion, str):
+            mensaje_resultado = "EL ANALIZADOR NO GENERÓ UNA TRADUCCIÓN PARA GUARDAR."
+        else:
+            mensaje_resultado = (
+                f"EL RESULTADO NO SE PUDO GUARDAR EN:\n"
+                f"{RESULTADOS_COMPILADOR_DIR}"
+            )
+
         nombres = {
             "gramatica": os.path.basename(ruta_gramatica),
             "acciones": os.path.basename(ruta_acciones),
@@ -591,6 +636,7 @@ class MainWindow(QMainWindow):
                 errores_lexicos=lexer.tablaErrores,
                 errores_sintacticos=errores_sintacticos,
                 colors=getattr(self, "colors", None),
+                mensaje_resultado=mensaje_resultado,
             )
         )
 

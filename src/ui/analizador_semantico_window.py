@@ -51,6 +51,7 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         colors: dict = None,
         title: str = None,
         solo_final: bool = False,
+        mensaje_resultado: str = "",
     ):
         """`textos` y `nombres` tienen las llaves 'gramatica', 'acciones' y
         'programa' (contenido y nombre de archivo de cada uno)."""
@@ -72,7 +73,10 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         total = len(errores_lexicos) + len(errores_sintacticos) + len(errores_semanticos)
         correcto = aceptada and total == 0
 
-        banner = self.make_banner(self._texto_resultado(correcto, total, nombres), correcto)
+        texto_banner = self._texto_resultado(correcto, total, nombres)
+        if mensaje_resultado:
+            texto_banner = f"{texto_banner}\n{mensaje_resultado}"
+        banner = self.make_banner(texto_banner, correcto)
 
         if solo_final:
             paginas = [
