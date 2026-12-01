@@ -2,7 +2,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef ANALIZADOR_SEMANTICO
+#include "parser_semantico.tab.h"
+#define ASIGNAR_VALOR_TOKEN(valor) (yylval.str = strdup(valor))
+#else
 #include "parser.tab.h"
+#define ASIGNAR_VALOR_TOKEN(valor) ((void)0)
+#endif
 
 typedef struct elemento {
     char nombre[256];
@@ -21,6 +27,31 @@ int numLinea = 1;
 int numColumna = 1;
 int colInicio = 1;
 int totalErroresLexicos = 0;
+#ifdef ANALIZADOR_SEMANTICO
+static char nombresTipos[128][256];
+static int cantidadTipos = 0;
+static int esperaNombreClase = 0;
+
+static int esTipoSemantico(const char *nombre) {
+    static const char *tiposJava[] = {
+        "String", "Scanner", "Object", "Exception", "RuntimeException",
+        "ArithmeticException", NULL
+    };
+    for (int i = 0; tiposJava[i] != NULL; ++i)
+        if (strcmp(nombre, tiposJava[i]) == 0) return 1;
+    for (int i = 0; i < cantidadTipos; ++i)
+        if (strcmp(nombre, nombresTipos[i]) == 0) return 1;
+    return 0;
+}
+
+static void registrarTipoSemantico(const char *nombre) {
+    if (cantidadTipos < 128) {
+        snprintf(nombresTipos[cantidadTipos], sizeof(nombresTipos[cantidadTipos]),
+                 "%s", nombre);
+        cantidadTipos++;
+    }
+}
+#endif
 
 void escribirTiraTokens(char token[]);
 void escribirError();
@@ -104,7 +135,13 @@ CARACTER                        \'([^\'\\\n]|{CARACTER_UTF8}|\\u+{HEX_DIGITO}{4}
 "case"              { escribirTiraTokens("case"); return PR_CASE; }
 "catch"             { escribirTiraTokens("catch"); return PR_CATCH; }
 "char"              { escribirTiraTokens("char"); return PR_CHAR; }
-"class"             { escribirTiraTokens("class"); return PR_CLASS; }
+"class"             {
+                        escribirTiraTokens("class");
+#ifdef ANALIZADOR_SEMANTICO
+                        esperaNombreClase = 1;
+#endif
+                        return PR_CLASS;
+                    }
 "const"             { escribirTiraTokens("const"); return PR_CONST; }
 "continue"          { escribirTiraTokens("continue"); return PR_CONTINUE; }
 "default"           { escribirTiraTokens("default"); return PR_DEFAULT; }
@@ -173,6 +210,7 @@ CARACTER                        \'([^\'\\\n]|{CARACTER_UTF8}|\\u+{HEX_DIGITO}{4}
                         char tokenId[300];
                         snprintf(tokenId, sizeof(tokenId), "id.\"%s\"", yytext);
                         escribirTiraTokens(tokenId);
+                        ASIGNAR_VALOR_TOKEN(yytext);
 
                         temp = buscar(tSimb, yytext);
                         if (temp == NULL) {
@@ -186,35 +224,50 @@ CARACTER                        \'([^\'\\\n]|{CARACTER_UTF8}|\\u+{HEX_DIGITO}{4}
                         } else {
                             temp->contador++;
                         }
+#ifdef ANALIZADOR_SEMANTICO
+                        if (esperaNombreClase) {
+                            esperaNombreClase = 0;
+                            if (yytext[0] >= 'A' && yytext[0] <= 'Z') {
+                                registrarTipoSemantico(yytext);
+                                return TIPO_IDENTIFICADOR;
+                            }
+                        }
+                        if (esTipoSemantico(yytext))
+                            return TIPO_IDENTIFICADOR;
+#endif
                         return IDENTIFICADOR;
                     }
 {NINT}              {
                         char tokenNum[300];
                         snprintf(tokenNum, sizeof(tokenNum), "nint.%s", yytext);
                         escribirTiraTokens(tokenNum);
+                        ASIGNAR_VALOR_TOKEN(yytext);
                         return LIT_ENTERO;
                     }
 {NLONG}             {
                         char tokenNum[300];
                         snprintf(tokenNum, sizeof(tokenNum), "nlong.%s", yytext);
                         escribirTiraTokens(tokenNum);
+                        ASIGNAR_VALOR_TOKEN(yytext);
                         return LIT_LONG;
                     }
 {NDOUBLE}           {
                         char tokenNum[300];
                         snprintf(tokenNum, sizeof(tokenNum), "ndouble.%s", yytext);
                         escribirTiraTokens(tokenNum);
+                        ASIGNAR_VALOR_TOKEN(yytext);
                         return LIT_DOUBLE;
                     }
 {NFLOAT}            {
                         char tokenNum[300];
                         snprintf(tokenNum, sizeof(tokenNum), "nfloat.%s", yytext);
                         escribirTiraTokens(tokenNum);
+                        ASIGNAR_VALOR_TOKEN(yytext);
                         return LIT_FLOAT;
                     }
 
-{CADENA}            { escribirTiraTokens("cadena"); return LIT_CADENA; }
-{CARACTER}          { escribirTiraTokens("caracter"); return LIT_CARACTER; }
+{CADENA}            { escribirTiraTokens("cadena"); ASIGNAR_VALOR_TOKEN(yytext); return LIT_CADENA; }
+{CARACTER}          { escribirTiraTokens("caracter"); ASIGNAR_VALOR_TOKEN(yytext); return LIT_CARACTER; }
 
     /*  Aritmeticos */
 "++"                { escribirTiraTokens("++"); return INCREMENTO; }
@@ -297,6 +350,10 @@ int iniciarLexer(const char *archivo) {
     errores = fopen("errores.txt", "w");
     tablaSimbolos = fopen("tabla_simbolos.txt", "w");
     tSimb = NULL;
+#ifdef ANALIZADOR_SEMANTICO
+    cantidadTipos = 0;
+    esperaNombreClase = 0;
+#endif
 
     if (yyin == NULL || tiraTokens == NULL || errores == NULL || tablaSimbolos == NULL)
         return 0;

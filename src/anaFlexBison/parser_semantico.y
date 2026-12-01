@@ -1,0 +1,898 @@
+%{
+#include <ctype.h>
+#include <stdint.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "parser_semantico.tab.h"
+
+int yylex(void);
+void yyerror(const char *mensaje);
+int iniciarLexer(const char *archivo);
+void finalizarLexer(void);
+extern int totalErroresLexicos;
+extern int yylineno;
+extern YYLTYPE yylloc;
+
+typedef struct {
+    char nombre[256];
+    char tipo[64];
+    char valor[1024];
+    char ambito[256];
+    int linea;
+} SimboloSemantico;
+
+#define MAX_SIMBOLOS 4096
+static SimboloSemantico simbolos[MAX_SIMBOLOS];
+static int cantidadSimbolos = 0;
+static int erroresSemanticos = 0;
+static int erroresSintacticos = 0;
+static FILE *archivoErrores = NULL;
+static char ambitoActual[256] = "<campos>";
+static char tipoDeclaracion[64] = "desconocido";
+static char modificadoresActuales[128] = "";
+static char nombreClase[256] = "";
+static char selectorSwitch[1024] = "";
+static int cantidadCasosSwitch = 0;
+static unsigned int secuenciaMetodo = 0;
+static int tieneMainEstatico = 0;
+static char *traduccion = NULL;
+
+static char *formatear(const char *formato, ...);
+static char *unir(const char *a, const char *b);
+static char *unir3(const char *a, const char *b, const char *c);
+static char *identificador_python(const char *nombre);
+static char *indentar(const char *texto);
+static char *tipo_python(const char *tipo);
+static ValorExpr valor(const char *codigo, const char *tipo, const char *dato);
+static ValorExpr literal(const char *texto, const char *tipo);
+static ValorExpr identificador(const char *nombre);
+static ValorExpr operacion(const char *op, ValorExpr izquierda, ValorExpr derecha);
+static ValorExpr asignacion(ValorExpr izquierda, const char *op, ValorExpr derecha);
+static ValorExpr llamada(ValorExpr objetivo, const char *argumentos);
+static void registrar_simbolo(const char *nombre, const char *tipo, const char *dato);
+static const char *buscar_tipo(const char *nombre);
+static void actualizar_valor(const char *nombre, const char *dato);
+static void error_semantico(const char *mensaje);
+static void guardar_tabla(void);
+static void comenzar_metodo(const char *nombre);
+static void terminar_metodo(void);
+static char *crear_metodo(const char *modificadores, const char *tipo,
+                          const char *nombre, const char *parametros,
+                          const char *cuerpo, int constructor);
+static char *crear_bucle(const char *inicio, const char *condicion,
+                         const char *actualizacion, const char *cuerpo);
+static char *quitar_breaks_switch(const char *cuerpo);
+
+%}
+
+%code requires {
+typedef struct ValorExpr {
+    char *codigo;
+    char *tipo;
+    char *valor;
+} ValorExpr;
+}
+
+%locations
+%define parse.error detailed
+%union {
+    char *str;
+    ValorExpr expr;
+}
+
+%token FIN 0 "fin de archivo"
+%token PR_ABSTRACT "abstract" PR_ASSERT "assert" PR_BOOLEAN "boolean"
+%token PR_BREAK "break" PR_BYTE "byte" PR_CASE "case" PR_CATCH "catch"
+%token PR_CHAR "char" PR_CLASS "class" PR_CONST "const" PR_CONTINUE "continue"
+%token PR_DEFAULT "default" PR_DO "do" PR_DOUBLE "double" PR_ELSE "else"
+%token PR_ENUM "enum" PR_EXTENDS "extends" PR_FINAL "final" PR_FINALLY "finally"
+%token PR_FLOAT "float" PR_FOR "for" PR_GOTO "goto" PR_IF "if"
+%token PR_IMPLEMENTS "implements" PR_IMPORT "import" PR_INSTANCEOF "instanceof"
+%token PR_INT "int" PR_INTERFACE "interface" PR_LONG "long" PR_NATIVE "native"
+%token PR_NEW "new" PR_PACKAGE "package" PR_PRIVATE "private"
+%token PR_PROTECTED "protected" PR_PUBLIC "public" PR_RETURN "return"
+%token PR_SHORT "short" PR_STATIC "static" PR_STRICTFP "strictfp"
+%token PR_SUPER "super" PR_SWITCH "switch" PR_SYNCHRONIZED "synchronized"
+%token PR_THIS "this" PR_THROW "throw" PR_THROWS "throws" PR_TRANSIENT "transient"
+%token PR_TRY "try" PR_VOID "void" PR_VOLATILE "volatile" PR_WHILE "while"
+%token PR_TRUE "true" PR_FALSE "false" PR_NULL "null" PR_VAR "var"
+%token PR_YIELD "yield" PR_RECORD "record" PR_SEALED "sealed"
+%token PR_PERMITS "permits" PR_NON_SEALED "non-sealed"
+%token PR_MODULE "module" PR_REQUIRES "requires" PR_EXPORTS "exports"
+%token PR_OPENS "opens" PR_PROVIDES "provides" PR_USES "uses" PR_WITH "with"
+%token PR_TO "to" PR_TRANSITIVE "transitive" PR_OPEN "open"
+
+%token <str> IDENTIFICADOR "identificador"
+%token <str> TIPO_IDENTIFICADOR "tipo identificador"
+%token <str> LIT_ENTERO "literal int" LIT_LONG "literal long"
+%token <str> LIT_DOUBLE "literal double" LIT_FLOAT "literal float"
+%token <str> LIT_CADENA "cadena" LIT_CARACTER "caracter"
+%token PUNTOS3 "..." DOBLE_DOSPUNTOS "::" FLECHA "->"
+%token IGUAL_IGUAL "==" DIFERENTE "!=" MENOR_IGUAL "<=" MAYOR_IGUAL ">="
+%token Y_LOGICO "&&" O_LOGICO "||" INCREMENTO "++" DECREMENTO "--"
+%token DESP_IZQ "<<" DESP_DER ">>" DESP_DER_SIN ">>>"
+%token MAS_IGUAL "+=" MENOS_IGUAL "-=" POR_IGUAL "*=" DIV_IGUAL "/="
+%token Y_IGUAL "&=" O_IGUAL "|=" XOR_IGUAL "^=" MOD_IGUAL "%="
+%token DESP_IZQ_IGUAL "<<=" DESP_DER_IGUAL ">>=" DESP_DER_SIN_IGUAL ">>>="
+
+%type <str> Programa Modificadores Miembros Miembro MiembroTipado Tipo TipoBase Dimensiones
+%type <str> NombreTipo TamanosArray
+%type <str> Parametros Parametro Declaradores Declarador Inicializador
+%type <str> ListaInicializadores Bloque Sentencias Sentencia Declaracion
+%type <str> TipoDeclaracion
+%type <str> CasosSwitch CasoSwitch
+%type <str> Argumentos ArgumentosOpc ActualizacionFor
+%type <str> CondicionOpc
+%type <expr> Expresion Primario Postfijo
+
+%right '=' MAS_IGUAL MENOS_IGUAL POR_IGUAL DIV_IGUAL MOD_IGUAL
+%right Y_IGUAL O_IGUAL XOR_IGUAL DESP_IZQ_IGUAL DESP_DER_IGUAL DESP_DER_SIN_IGUAL
+%right '?' ':'
+%left O_LOGICO
+%left Y_LOGICO
+%left '|'
+%left '^'
+%left '&'
+%left IGUAL_IGUAL DIFERENTE
+%left '<' '>' MENOR_IGUAL MAYOR_IGUAL
+%left DESP_IZQ DESP_DER DESP_DER_SIN
+%left '+' '-'
+%left '*' '/' '%'
+%precedence ARRAY_DIMENSION_BASE
+%precedence EXPRESION_BASE
+%precedence '.' '[' '(' INCREMENTO DECREMENTO
+%precedence '!' '~' UMINUS UPLUS
+%precedence SIN_ELSE
+%precedence PR_ELSE
+
+%start Programa
+
+%%
+
+Programa
+    : Modificadores PR_CLASS NombreTipo
+      { strncpy(nombreClase, $3, sizeof(nombreClase) - 1); }
+      '{' Miembros '}'
+      {
+          if (tieneMainEstatico) {
+              traduccion = formatear(
+                  "import sys\n\nclass %s:\n%s\n\n"
+                  "if __name__ == \"__main__\":\n"
+                  "    %s.main(sys.argv[1:] if hasattr(sys, \"argv\") else [])\n",
+                  identificador_python($3), indentar($6), identificador_python($3));
+          } else {
+              traduccion = formatear("class %s:\n%s\n",
+                                     identificador_python($3), indentar($6));
+          }
+      }
+    ;
+
+Modificadores
+    : %empty                 { $$ = strdup(""); }
+    | Modificadores PR_PUBLIC   { $$ = unir($1, "public "); }
+    | Modificadores PR_PRIVATE  { $$ = unir($1, "private "); }
+    | Modificadores PR_PROTECTED { $$ = unir($1, "protected "); }
+    | Modificadores PR_STATIC   { $$ = unir($1, "static "); }
+    | Modificadores PR_FINAL    { $$ = unir($1, "final "); }
+    ;
+
+Miembros
+    : %empty                 { $$ = strdup(""); }
+    | Miembros Miembro       { $$ = unir($1, $2); }
+    ;
+
+Miembro
+    : ';'                    { $$ = strdup(""); }
+    | Modificadores Tipo
+      {
+          strncpy(tipoDeclaracion, $2, sizeof(tipoDeclaracion) - 1);
+          snprintf(modificadoresActuales, sizeof(modificadoresActuales), "%s", $1);
+      }
+      MiembroTipado { $$ = $4; }
+    | error ';'              { yyerrok; $$ = strdup(""); }
+    ;
+
+MiembroTipado
+    : Declaradores ';'       { $$ = unir($1, "\n"); }
+    | IDENTIFICADOR '('
+      { comenzar_metodo($1); }
+      Parametros ')' Bloque
+      {
+          $$ = crear_metodo(modificadoresActuales, tipoDeclaracion,
+                            $1, $4, $6, 0);
+          terminar_metodo();
+      }
+    | TIPO_IDENTIFICADOR '('
+      { comenzar_metodo($1); }
+      Parametros ')' Bloque
+      {
+          $$ = crear_metodo(modificadoresActuales, tipoDeclaracion,
+                            $1, $4, $6, 0);
+          terminar_metodo();
+      }
+    | '('
+      { comenzar_metodo(tipoDeclaracion); }
+      Parametros ')' Bloque
+      {
+          if (strcmp(tipoDeclaracion, nombreClase) != 0)
+              error_semantico(formatear("El constructor '%s' no coincide con la clase '%s'.",
+                                        tipoDeclaracion, nombreClase));
+          $$ = crear_metodo(modificadoresActuales, tipoDeclaracion,
+                            tipoDeclaracion, $3, $5, 1);
+          terminar_metodo();
+      }
+    ;
+
+Tipo
+    : TipoBase               { $$ = $1; }
+    | TipoBase Dimensiones   { $$ = formatear("%s%s", $1, $2); }
+    ;
+
+TipoBase
+    : PR_BYTE                { $$ = strdup("byte"); }
+    | PR_SHORT               { $$ = strdup("short"); }
+    | PR_INT                 { $$ = strdup("int"); }
+    | PR_LONG                { $$ = strdup("long"); }
+    | PR_CHAR                { $$ = strdup("char"); }
+    | PR_FLOAT               { $$ = strdup("float"); }
+    | PR_DOUBLE              { $$ = strdup("double"); }
+    | PR_BOOLEAN             { $$ = strdup("boolean"); }
+    | PR_VOID                { $$ = strdup("void"); }
+    | TIPO_IDENTIFICADOR     { $$ = $1; }
+    ;
+
+NombreTipo
+    : IDENTIFICADOR          { $$ = $1; }
+    | TIPO_IDENTIFICADOR     { $$ = $1; }
+    ;
+
+Dimensiones
+    : '[' ']'                { $$ = strdup("[]"); }
+    | Dimensiones '[' ']'    { $$ = unir($1, "[]"); }
+    ;
+
+Parametros
+    : %empty                 { $$ = strdup(""); }
+    | Parametro              { $$ = $1; }
+    | Parametros ',' Parametro { $$ = formatear("%s, %s", $1, $3); }
+    ;
+
+Parametro
+    : Modificadores Tipo IDENTIFICADOR
+      {
+          registrar_simbolo($3, $2, "<parámetro>");
+          $$ = identificador_python($3);
+      }
+    | Modificadores Tipo PUNTOS3 IDENTIFICADOR
+      {
+          registrar_simbolo($4, $2, "<parámetro>");
+          $$ = identificador_python($4);
+      }
+    ;
+
+Declaradores
+    : Declarador             { $$ = $1; }
+    | Declaradores ',' Declarador { $$ = formatear("%s\n%s", $1, $3); }
+    ;
+
+Declarador
+    : IDENTIFICADOR
+      {
+          registrar_simbolo($1, tipoDeclaracion, "None");
+          $$ = formatear("%s = None", identificador_python($1));
+      }
+    | IDENTIFICADOR '=' Inicializador
+      {
+          registrar_simbolo($1, tipoDeclaracion, $3);
+          $$ = formatear("%s = %s", identificador_python($1), $3);
+      }
+    ;
+
+Inicializador
+    : Expresion               { $$ = $1.codigo; }
+    | '{' '}'                 { $$ = strdup("[]"); }
+    | '{' ListaInicializadores '}' { $$ = formatear("[%s]", $2); }
+    | '{' ListaInicializadores ',' '}' { $$ = formatear("[%s]", $2); }
+    ;
+
+ListaInicializadores
+    : Inicializador           { $$ = $1; }
+    | ListaInicializadores ',' Inicializador
+      { $$ = formatear("%s, %s", $1, $3); }
+    ;
+
+Bloque
+    : '{' Sentencias '}'      { $$ = $2; }
+    ;
+
+Sentencias
+    : %empty                  { $$ = strdup(""); }
+    | Sentencias Sentencia    { $$ = unir3($1, "\n", $2); }
+    ;
+
+Sentencia
+    : Bloque                  { $$ = $1; }
+    | Declaracion ';'         { $$ = $1; }
+    | Expresion ';'           { $$ = $1.codigo; }
+    | ';'                     { $$ = strdup("pass"); }
+    | PR_RETURN ';'           { $$ = strdup("return"); }
+    | PR_RETURN Expresion ';' { $$ = formatear("return %s", $2.codigo); }
+    | PR_BREAK ';'            { $$ = strdup("break"); }
+    | PR_CONTINUE ';'         { $$ = strdup("continue"); }
+    | PR_IF '(' Expresion ')' Sentencia %prec SIN_ELSE
+      { $$ = formatear("if %s:\n%s", $3.codigo, indentar($5)); }
+    | PR_IF '(' Expresion ')' Sentencia PR_ELSE Sentencia
+      { $$ = formatear("if %s:\n%s\nelse:\n%s", $3.codigo, indentar($5), indentar($7)); }
+    | PR_WHILE '(' Expresion ')' Sentencia
+      { $$ = formatear("while %s:\n%s", $3.codigo, indentar($5)); }
+    | PR_DO Sentencia PR_WHILE '(' Expresion ')' ';'
+      { $$ = formatear("while True:\n%s\n    if not (%s):\n        break", indentar($2), $5.codigo); }
+    | PR_FOR '(' Tipo IDENTIFICADOR '=' Expresion ';'
+      CondicionOpc ';' ActualizacionFor ')' Sentencia
+      {
+          registrar_simbolo($4, $3, $6.valor);
+          $$ = crear_bucle(formatear("%s = %s", identificador_python($4), $6.codigo),
+                           $8, $10, $12);
+      }
+    | PR_FOR '(' Tipo IDENTIFICADOR ';'
+      CondicionOpc ';' ActualizacionFor ')' Sentencia
+      {
+          registrar_simbolo($4, $3, "None");
+          $$ = crear_bucle(formatear("%s = None", identificador_python($4)),
+                           $6, $8, $10);
+      }
+    | PR_FOR '(' Tipo IDENTIFICADOR ':' Expresion ')' Sentencia
+      {
+          registrar_simbolo($4, $3, "<iteración>");
+          $$ = formatear("for %s in %s:\n%s",
+                         identificador_python($4), $6.codigo, indentar($8));
+      }
+    | PR_FOR '(' Expresion ';' CondicionOpc ';' ActualizacionFor ')' Sentencia
+      { $$ = crear_bucle($3.codigo, $5, $7, $9); }
+    | PR_FOR '(' ';' CondicionOpc ';' ActualizacionFor ')' Sentencia
+      { $$ = crear_bucle("", $4, $6, $8); }
+    | PR_TRY Bloque PR_CATCH '(' Tipo IDENTIFICADOR ')' Bloque
+      {
+          registrar_simbolo($6, $5, "<excepción>");
+          $$ = formatear("try:\n%s\nexcept Exception as %s:\n%s",
+                         indentar($2), identificador_python($6), indentar($8));
+      }
+    | PR_TRY Bloque PR_CATCH '(' Tipo IDENTIFICADOR ')' Bloque
+      PR_FINALLY Bloque
+      {
+          registrar_simbolo($6, $5, "<excepción>");
+          $$ = formatear("try:\n%s\nexcept Exception as %s:\n%s\nfinally:\n%s",
+                         indentar($2), identificador_python($6),
+                         indentar($8), indentar($10));
+      }
+    | PR_TRY Bloque PR_FINALLY Bloque
+      { $$ = formatear("try:\n%s\nfinally:\n%s", indentar($2), indentar($4)); }
+    | PR_SWITCH '(' Expresion ')' '{'
+      { snprintf(selectorSwitch, sizeof(selectorSwitch), "%s", $3.codigo); cantidadCasosSwitch = 0; }
+      CasosSwitch '}'
+      { $$ = $7; }
+    | error ';'               { yyerrok; $$ = strdup("pass"); }
+    ;
+
+Declaracion
+    : TipoDeclaracion Declaradores { $$ = $2; }
+    ;
+
+TipoDeclaracion
+    : Tipo
+      {
+          strncpy(tipoDeclaracion, $1, sizeof(tipoDeclaracion) - 1);
+          $$ = $1;
+      }
+    | PR_FINAL Tipo
+      {
+          strncpy(tipoDeclaracion, $2, sizeof(tipoDeclaracion) - 1);
+          $$ = $2;
+      }
+    ;
+
+CondicionOpc
+    : %empty                  { $$ = strdup("True"); }
+    | Expresion               { $$ = $1.codigo; }
+    ;
+
+ActualizacionFor
+    : %empty                  { $$ = strdup(""); }
+    | Expresion               { $$ = $1.codigo; }
+    ;
+
+CasosSwitch
+    : %empty                  { $$ = strdup(""); }
+    | CasosSwitch CasoSwitch  { $$ = unir3($1, "\n", $2); }
+    ;
+
+CasoSwitch
+    : PR_CASE Expresion ':' Sentencias
+      {
+          char *cuerpo = quitar_breaks_switch($4);
+          const char *palabra = cantidadCasosSwitch++ == 0 ? "if" : "elif";
+          $$ = formatear("%s %s == %s:\n%s", palabra, selectorSwitch,
+                         $2.codigo, indentar(cuerpo));
+      }
+    | PR_DEFAULT ':' Sentencias
+      {
+          char *cuerpo = quitar_breaks_switch($3);
+          cantidadCasosSwitch++;
+          $$ = formatear("else:\n%s", indentar(cuerpo));
+      }
+    ;
+
+Expresion
+    : Postfijo %prec EXPRESION_BASE { $$ = $1; }
+    | INCREMENTO Primario
+      {
+          actualizar_valor($2.codigo, "<incrementado>");
+          $$ = valor(formatear("(%s := %s + 1)", $2.codigo, $2.codigo), $2.tipo, "");
+      }
+    | DECREMENTO Primario
+      {
+          actualizar_valor($2.codigo, "<decrementado>");
+          $$ = valor(formatear("(%s := %s - 1)", $2.codigo, $2.codigo), $2.tipo, "");
+      }
+    | Expresion '+' Expresion { $$ = operacion("+", $1, $3); }
+    | Expresion '-' Expresion { $$ = operacion("-", $1, $3); }
+    | Expresion '*' Expresion { $$ = operacion("*", $1, $3); }
+    | Expresion '/' Expresion { $$ = operacion("/", $1, $3); }
+    | Expresion '%' Expresion { $$ = operacion("%", $1, $3); }
+    | Expresion IGUAL_IGUAL Expresion { $$ = operacion("==", $1, $3); }
+    | Expresion DIFERENTE Expresion { $$ = operacion("!=", $1, $3); }
+    | Expresion '<' Expresion { $$ = operacion("<", $1, $3); }
+    | Expresion '>' Expresion { $$ = operacion(">", $1, $3); }
+    | Expresion MENOR_IGUAL Expresion { $$ = operacion("<=", $1, $3); }
+    | Expresion MAYOR_IGUAL Expresion { $$ = operacion(">=", $1, $3); }
+    | Expresion Y_LOGICO Expresion { $$ = operacion("&&", $1, $3); }
+    | Expresion O_LOGICO Expresion { $$ = operacion("||", $1, $3); }
+    | Expresion '&' Expresion { $$ = operacion("&", $1, $3); }
+    | Expresion '|' Expresion { $$ = operacion("|", $1, $3); }
+    | Expresion '^' Expresion { $$ = operacion("^", $1, $3); }
+    | Expresion DESP_IZQ Expresion { $$ = operacion("<<", $1, $3); }
+    | Expresion DESP_DER Expresion { $$ = operacion(">>", $1, $3); }
+    | Expresion DESP_DER_SIN Expresion { $$ = operacion(">>", $1, $3); }
+    | Expresion '=' Expresion { $$ = asignacion($1, "=", $3); }
+    | Expresion MAS_IGUAL Expresion { $$ = asignacion($1, "+=", $3); }
+    | Expresion MENOS_IGUAL Expresion { $$ = asignacion($1, "-=", $3); }
+    | Expresion POR_IGUAL Expresion { $$ = asignacion($1, "*=", $3); }
+    | Expresion DIV_IGUAL Expresion { $$ = asignacion($1, "/=", $3); }
+    | Expresion MOD_IGUAL Expresion { $$ = asignacion($1, "%=", $3); }
+    | Expresion Y_IGUAL Expresion { $$ = asignacion($1, "&=", $3); }
+    | Expresion O_IGUAL Expresion { $$ = asignacion($1, "|=", $3); }
+    | Expresion XOR_IGUAL Expresion { $$ = asignacion($1, "^=", $3); }
+    | Expresion DESP_IZQ_IGUAL Expresion { $$ = asignacion($1, "<<=", $3); }
+    | Expresion DESP_DER_IGUAL Expresion { $$ = asignacion($1, ">>=", $3); }
+    | Expresion DESP_DER_SIN_IGUAL Expresion { $$ = asignacion($1, ">>=", $3); }
+    | Expresion '?' Expresion ':' Expresion
+      { $$ = valor(formatear("%s if %s else %s", $3.codigo, $1.codigo, $5.codigo), $3.tipo, $3.valor); }
+    | '!' Expresion %prec '!' { $$ = valor(formatear("not %s", $2.codigo), "boolean", ""); }
+    | '-' Expresion %prec UMINUS { $$ = valor(formatear("-%s", $2.codigo), $2.tipo, ""); }
+    | '+' Expresion %prec UPLUS { $$ = valor(formatear("+%s", $2.codigo), $2.tipo, ""); }
+    | '~' Expresion %prec '~' { $$ = valor(formatear("~%s", $2.codigo), $2.tipo, ""); }
+    ;
+
+Primario
+    : IDENTIFICADOR           { $$ = identificador($1); }
+    | LIT_ENTERO              { $$ = literal($1, "int"); }
+    | LIT_LONG                { $$ = literal($1, "long"); }
+    | LIT_FLOAT               { $$ = literal($1, "float"); }
+    | LIT_DOUBLE              { $$ = literal($1, "double"); }
+    | LIT_CADENA              { $$ = literal($1, "String"); }
+    | LIT_CARACTER            { $$ = literal($1, "char"); }
+    | PR_TRUE                 { $$ = valor("True", "boolean", "true"); }
+    | PR_FALSE                { $$ = valor("False", "boolean", "false"); }
+    | PR_NULL                 { $$ = valor("None", "null", "None"); }
+    | PR_THIS                 { $$ = valor("self", nombreClase, ""); }
+    | '(' Expresion ')'       { $$ = $2; }
+    | '(' Tipo ')' Expresion %prec UPLUS
+      {
+          const char *tipo = strcmp($2, "float") == 0 || strcmp($2, "double") == 0
+              ? "float" : (strcmp($2, "int") == 0 || strcmp($2, "long") == 0
+                  ? "int" : tipo_python($2));
+          $$ = valor(formatear("%s(%s)", tipo, $4.codigo), $2, "");
+      }
+    | PR_NEW Tipo '(' ArgumentosOpc ')'
+      {
+          if (strcmp($2, "Scanner") == 0)
+              $$ = valor("sys.stdin", $2, "");
+          else
+              $$ = valor(formatear("%s(%s)", tipo_python($2), $4), $2, "");
+      }
+    | PR_NEW TipoBase TamanosArray
+      { $$ = valor($3, formatear("%s[]", $2), ""); }
+    ;
+
+TamanosArray
+    : '[' Expresion ']' %prec ARRAY_DIMENSION_BASE
+      { $$ = formatear("[None] * (%s)", $2.codigo); }
+    | '[' Expresion ']' TamanosArray
+      { $$ = formatear("[%s for _ in range(%s)]", $4, $2.codigo); }
+    ;
+
+Postfijo
+    : Primario                { $$ = $1; }
+    | Postfijo '.' IDENTIFICADOR
+      {
+          if (strcmp($3, "length") == 0)
+              $$ = valor(formatear("len(%s)", $1.codigo), "int", "");
+          else if (strcmp($1.tipo, "Scanner") == 0 &&
+                   (strcmp($3, "nextInt") == 0 || strcmp($3, "nextLong") == 0 ||
+                    strcmp($3, "nextFloat") == 0 || strcmp($3, "nextDouble") == 0))
+              $$ = valor(formatear("Scanner.%s", $3), "llamada", "");
+          else
+              $$ = valor(formatear("%s.%s", $1.codigo, identificador_python($3)),
+                         "desconocido", "");
+      }
+    | Postfijo '[' Expresion ']'
+      { $$ = valor(formatear("%s[%s]", $1.codigo, $3.codigo), "desconocido", ""); }
+    | Postfijo '(' ArgumentosOpc ')'
+      { $$ = llamada($1, $3); }
+    | Postfijo INCREMENTO
+      {
+          if (strcmp($1.tipo, "int") == 0 || strcmp($1.tipo, "long") == 0)
+              actualizar_valor($1.codigo, "<incrementado>");
+          $$ = valor(formatear("((%s := %s + 1) - 1)", $1.codigo, $1.codigo),
+                     $1.tipo, "");
+      }
+    | Postfijo DECREMENTO
+      {
+          if (strcmp($1.tipo, "int") == 0 || strcmp($1.tipo, "long") == 0)
+              actualizar_valor($1.codigo, "<decrementado>");
+          $$ = valor(formatear("((%s := %s - 1) + 1)", $1.codigo, $1.codigo),
+                     $1.tipo, "");
+      }
+    ;
+
+ArgumentosOpc
+    : %empty                  { $$ = strdup(""); }
+    | Argumentos              { $$ = $1; }
+    ;
+
+Argumentos
+    : Expresion               { $$ = $1.codigo; }
+    | Argumentos ',' Expresion { $$ = formatear("%s, %s", $1, $3.codigo); }
+    ;
+
+%%
+
+static char *formatear(const char *formato, ...) {
+    va_list argumentos;
+    va_start(argumentos, formato);
+    va_list copia;
+    va_copy(copia, argumentos);
+    int longitud = vsnprintf(NULL, 0, formato, copia);
+    va_end(copia);
+    char *salida = (char *)malloc((size_t)longitud + 1);
+    if (salida != NULL) vsnprintf(salida, (size_t)longitud + 1, formato, argumentos);
+    va_end(argumentos);
+    return salida ? salida : strdup("");
+}
+
+static char *unir(const char *a, const char *b) {
+    return formatear("%s%s", a ? a : "", b ? b : "");
+}
+
+static char *identificador_python(const char *nombre) {
+    char *salida = strdup(nombre ? nombre : "");
+    for (char *caracter = salida; *caracter; ++caracter)
+        if (*caracter == '$') *caracter = '_';
+    return salida;
+}
+
+static char *unir3(const char *a, const char *b, const char *c) {
+    return formatear("%s%s%s", a ? a : "", b ? b : "", c ? c : "");
+}
+
+static char *indentar(const char *texto) {
+    if (texto == NULL || *texto == '\0') return strdup("    pass");
+    size_t largo = strlen(texto);
+    size_t lineas = 1;
+    for (const char *caracter = texto; *caracter; ++caracter)
+        if (*caracter == '\n') lineas++;
+    if (lineas > (SIZE_MAX - largo - 1) / 4) return strdup("    pass");
+    char *salida = (char *)malloc(largo + lineas * 4 + 1);
+    if (salida == NULL) return strdup("    pass");
+    char *destino = salida;
+    const char *origen = texto;
+    int inicio = 1;
+    while (*origen) {
+        if (inicio) {
+            memcpy(destino, "    ", 4);
+            destino += 4;
+            inicio = 0;
+        }
+        *destino++ = *origen++;
+        if (origen[-1] == '\n') inicio = 1;
+    }
+    *destino = '\0';
+    return salida;
+}
+
+static char *quitar_breaks_switch(const char *cuerpo) {
+    size_t largo = strlen(cuerpo ? cuerpo : "");
+    char *salida = (char *)malloc(largo + 1);
+    if (salida == NULL) return strdup("");
+    const char *linea = cuerpo ? cuerpo : "";
+    char *destino = salida;
+    while (*linea) {
+        const char *fin = strchr(linea, '\n');
+        size_t largoLinea = fin ? (size_t)(fin - linea) : strlen(linea);
+        const char *inicio = linea;
+        const char *final = linea + largoLinea;
+        while (inicio < final && isspace((unsigned char)*inicio)) inicio++;
+        while (final > inicio && isspace((unsigned char)final[-1])) final--;
+        if (!((size_t)(final - inicio) == 5 && strncmp(inicio, "break", 5) == 0)) {
+            memcpy(destino, linea, largoLinea);
+            destino += largoLinea;
+            if (fin) *destino++ = '\n';
+        }
+        linea = fin ? fin + 1 : linea + largoLinea;
+    }
+    *destino = '\0';
+    return salida;
+}
+
+static char *tipo_python(const char *tipo) {
+    if (tipo == NULL) return "object";
+    if (strcmp(tipo, "byte") == 0 || strcmp(tipo, "short") == 0 ||
+        strcmp(tipo, "int") == 0 || strcmp(tipo, "long") == 0) return "int";
+    if (strcmp(tipo, "float") == 0 || strcmp(tipo, "double") == 0) return "float";
+    if (strcmp(tipo, "boolean") == 0) return "bool";
+    if (strcmp(tipo, "char") == 0 || strcmp(tipo, "String") == 0) return "str";
+    if (strcmp(tipo, "void") == 0) return "";
+    if (strcmp(tipo, "Scanner") == 0) return "Scanner";
+    return (char *)tipo;
+}
+
+static ValorExpr valor(const char *codigo, const char *tipo, const char *dato) {
+    ValorExpr salida;
+    salida.codigo = strdup(codigo ? codigo : "");
+    salida.tipo = strdup(tipo ? tipo : "desconocido");
+    salida.valor = strdup(dato ? dato : "");
+    return salida;
+}
+
+static ValorExpr literal(const char *texto, const char *tipo) {
+    char *codigo = strdup(texto ? texto : "");
+    size_t largo = strlen(codigo);
+    if ((strcmp(tipo, "int") == 0 || strcmp(tipo, "long") == 0 ||
+         strcmp(tipo, "float") == 0 || strcmp(tipo, "double") == 0) &&
+        largo > 0 && strchr("lLfFdD", codigo[largo - 1]) != NULL) {
+        codigo[largo - 1] = '\0';
+    }
+    if ((strcmp(tipo, "int") == 0 || strcmp(tipo, "long") == 0) &&
+        codigo[0] == '0' && codigo[1] >= '0' && codigo[1] <= '7' &&
+        strchr(codigo, '_') == NULL) {
+        char *fin = NULL;
+        long long octal = strtoll(codigo, &fin, 0);
+        if (fin != codigo && *fin == '\0')
+            snprintf(codigo, largo + 1, "%lld", octal);
+    }
+    return valor(codigo, tipo, codigo);
+}
+
+static const char *buscar_tipo(const char *nombre) {
+    char *nombreNormalizado = identificador_python(nombre);
+    for (int i = cantidadSimbolos - 1; i >= 0; --i) {
+        char *normalizado = identificador_python(simbolos[i].nombre);
+        int coincide = strcmp(normalizado, nombreNormalizado) == 0;
+        free(normalizado);
+        if (coincide) {
+            free(nombreNormalizado);
+            return simbolos[i].tipo;
+        }
+    }
+    free(nombreNormalizado);
+    return "desconocido";
+}
+
+static ValorExpr identificador(const char *nombre) {
+    return valor(identificador_python(nombre), buscar_tipo(nombre), "");
+}
+
+static int tipos_compatibles(const char *esperado, const char *recibido) {
+    if (strcmp(esperado, recibido) == 0 || strcmp(recibido, "desconocido") == 0 ||
+        strcmp(recibido, "null") == 0) return 1;
+    int esperadoNumerico = strstr(" byte short int long float double ", formatear(" %s ", esperado)) != NULL;
+    int recibidoNumerico = strstr(" byte short int long float double ", formatear(" %s ", recibido)) != NULL;
+    return esperadoNumerico && recibidoNumerico;
+}
+
+static void escribir_error(const char *tipo, const char *mensaje) {
+    if (archivoErrores != NULL)
+        fprintf(archivoErrores, "%s\t%d\t%d\t%s\n", tipo,
+                yylloc.first_line, yylloc.first_column, mensaje);
+    erroresSemanticos++;
+}
+
+static void error_semantico(const char *mensaje) {
+    escribir_error("Semántico", mensaje);
+}
+
+static void registrar_simbolo(const char *nombre, const char *tipo, const char *dato) {
+    for (int i = cantidadSimbolos - 1; i >= 0; --i) {
+        if (strcmp(simbolos[i].nombre, nombre) == 0 &&
+            strcmp(simbolos[i].ambito, ambitoActual) == 0) {
+            error_semantico(formatear("El identificador '%s' ya fue declarado en este ámbito.", nombre));
+            strncpy(simbolos[i].valor, dato ? dato : "", sizeof(simbolos[i].valor) - 1);
+            return;
+        }
+    }
+    if (cantidadSimbolos >= MAX_SIMBOLOS) {
+        error_semantico("Se excedió el límite de identificadores.");
+        return;
+    }
+    SimboloSemantico *simbolo = &simbolos[cantidadSimbolos++];
+    snprintf(simbolo->nombre, sizeof(simbolo->nombre), "%s", nombre);
+    snprintf(simbolo->tipo, sizeof(simbolo->tipo), "%s", tipo ? tipo : "desconocido");
+    snprintf(simbolo->valor, sizeof(simbolo->valor), "%s", dato ? dato : "");
+    snprintf(simbolo->ambito, sizeof(simbolo->ambito), "%s", ambitoActual);
+    simbolo->linea = yylloc.first_line;
+}
+
+static void actualizar_valor(const char *nombre, const char *dato) {
+    for (int i = cantidadSimbolos - 1; i >= 0; --i) {
+        char *normalizado = identificador_python(simbolos[i].nombre);
+        int coincide = strcmp(normalizado, nombre) == 0;
+        free(normalizado);
+        if (coincide) {
+            snprintf(simbolos[i].valor, sizeof(simbolos[i].valor), "%s", dato ? dato : "");
+            return;
+        }
+    }
+}
+
+static ValorExpr operacion(const char *op, ValorExpr izquierda, ValorExpr derecha) {
+    const char *tipo = "desconocido";
+    if (strcmp(op, "==") == 0 || strcmp(op, "!=") == 0 || strcmp(op, "<") == 0 ||
+        strcmp(op, ">") == 0 || strcmp(op, "<=") == 0 || strcmp(op, ">=") == 0 ||
+        strcmp(op, "&&") == 0 || strcmp(op, "||") == 0) {
+        tipo = "boolean";
+    } else if (strcmp(op, "+") == 0 &&
+               (strcmp(izquierda.tipo, "String") == 0 || strcmp(derecha.tipo, "String") == 0)) {
+        tipo = "String";
+    } else if (strcmp(izquierda.tipo, "double") == 0 || strcmp(derecha.tipo, "double") == 0) {
+        tipo = "double";
+    } else if (strcmp(izquierda.tipo, "float") == 0 || strcmp(derecha.tipo, "float") == 0) {
+        tipo = "float";
+    } else if (strcmp(izquierda.tipo, "int") == 0 && strcmp(derecha.tipo, "int") == 0) {
+        tipo = "int";
+    }
+    const char *opPython = op;
+    if (strcmp(op, "&&") == 0) opPython = "and";
+    if (strcmp(op, "||") == 0) opPython = "or";
+    if (strcmp(op, "/") == 0 && strcmp(tipo, "int") == 0) opPython = "//";
+    char *codigo;
+    if (strcmp(op, "+") == 0 && strcmp(tipo, "String") == 0)
+        codigo = formatear("str(%s) + str(%s)", izquierda.codigo, derecha.codigo);
+    else
+        codigo = formatear("%s %s %s", izquierda.codigo, opPython, derecha.codigo);
+    return valor(codigo, tipo, codigo);
+}
+
+static ValorExpr asignacion(ValorExpr izquierda, const char *op, ValorExpr derecha) {
+    const char *tipoIzquierdo = buscar_tipo(izquierda.codigo);
+    const char *opPython = op;
+    if (strcmp(tipoIzquierdo, "desconocido") != 0 &&
+        !tipos_compatibles(tipoIzquierdo, derecha.tipo)) {
+        error_semantico(formatear("No se puede asignar un valor de tipo '%s' a '%s' (%s).",
+                                  derecha.tipo, izquierda.codigo, tipoIzquierdo));
+    }
+    if (strcmp(op, "=") == 0) actualizar_valor(izquierda.codigo, derecha.valor);
+    if (strcmp(op, "/=") == 0 &&
+        (strcmp(tipoIzquierdo, "int") == 0 || strcmp(tipoIzquierdo, "long") == 0))
+        opPython = "//=";
+    return valor(formatear("%s %s %s", izquierda.codigo, opPython, derecha.codigo),
+                 tipoIzquierdo, derecha.valor);
+}
+
+static ValorExpr llamada(ValorExpr objetivo, const char *argumentos) {
+    const char *nombre = objetivo.codigo;
+    if (strcmp(nombre, "System.out.println") == 0 ||
+        strcmp(nombre, "System.out.print") == 0 ||
+        strcmp(nombre, "System.out.printf") == 0 ||
+        strcmp(nombre, "System.err.println") == 0 ||
+        strcmp(nombre, "System.err.print") == 0 ||
+        strcmp(nombre, "System.err.printf") == 0) {
+        return valor(formatear("print(%s)", argumentos), "void", "");
+    }
+    if (strstr(nombre, ".equals") != NULL) {
+        char receptor[512];
+        size_t largo = (size_t)(strstr(nombre, ".equals") - nombre);
+        if (largo >= sizeof(receptor)) largo = sizeof(receptor) - 1;
+        memcpy(receptor, nombre, largo);
+        receptor[largo] = '\0';
+        return valor(formatear("%s == %s", receptor, argumentos), "boolean", "");
+    }
+    if (strcmp(nombre, "Scanner.nextInt") == 0 ||
+        strcmp(nombre, "Scanner.nextLong") == 0) {
+        return valor("int(sys.stdin.readline())", "int", "");
+    }
+    if (strcmp(nombre, "Scanner.nextFloat") == 0 ||
+        strcmp(nombre, "Scanner.nextDouble") == 0) {
+        return valor("float(sys.stdin.readline())", "float", "");
+    }
+    return valor(formatear("%s(%s)", nombre, argumentos), "desconocido", "");
+}
+
+static char *crear_metodo(const char *modificadores, const char *tipo,
+                          const char *nombre, const char *parametros,
+                          const char *cuerpo, int constructor) {
+    const char *nombrePython = constructor ? "__init__" : identificador_python(nombre);
+    (void)tipo;
+    int esEstatico = strstr(modificadores, "static") != NULL;
+    if (!constructor && esEstatico && strcmp(nombre, "main") == 0)
+        tieneMainEstatico = 1;
+    char *args = strdup(parametros ? parametros : "");
+    if (!esEstatico) {
+        args = *args ? formatear("self, %s", args) : strdup("self");
+    }
+    return formatear("%sdef %s(%s):\n%s\n",
+                     esEstatico && !constructor ? "@staticmethod\n" : "",
+                     nombrePython, args, indentar(cuerpo));
+}
+
+static char *crear_bucle(const char *inicio, const char *condicion,
+                         const char *actualizacion, const char *cuerpo) {
+    return formatear("%s%swhile %s:\n%s\n",
+                     inicio && *inicio ? formatear("%s\n", inicio) : "",
+                     "", condicion && *condicion ? condicion : "True",
+                     indentar(unir3(cuerpo, actualizacion && *actualizacion ? "\n" : "",
+                                    actualizacion ? actualizacion : "")));
+}
+
+static void comenzar_metodo(const char *nombre) {
+    snprintf(ambitoActual, sizeof(ambitoActual), "%s#%u", nombre, ++secuenciaMetodo);
+}
+
+static void terminar_metodo(void) {
+    snprintf(ambitoActual, sizeof(ambitoActual), "<campos>");
+}
+
+static void guardar_tabla(void) {
+    FILE *tabla = fopen("tabla_semantica.txt", "w");
+    if (tabla == NULL) return;
+    fprintf(tabla, "Identificador\tTipo de dato\tValor\n");
+    for (int i = 0; i < cantidadSimbolos; ++i)
+        fprintf(tabla, "%s\t%s\t%s\n", simbolos[i].nombre,
+                simbolos[i].tipo, simbolos[i].valor);
+    fclose(tabla);
+}
+
+void yyerror(const char *mensaje) {
+    if (archivoErrores != NULL)
+        fprintf(archivoErrores, "Sintáctico\t%d\t%d\t%s\n",
+                yylloc.first_line, yylloc.first_column, mensaje);
+    erroresSintacticos++;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 2) {
+        fprintf(stderr, "Uso: %s <archivo.java>\n", argv[0]);
+        return 2;
+    }
+    archivoErrores = fopen("errores_semanticos.txt", "w");
+    if (archivoErrores == NULL || !iniciarLexer(argv[1])) {
+        fprintf(stderr, "No se pudieron abrir los archivos de entrada y salida.\n");
+        if (archivoErrores != NULL) fclose(archivoErrores);
+        return 2;
+    }
+    fprintf(archivoErrores, "Tipo\tLínea\tColumna\tDescripción\n");
+    int resultado = yyparse();
+    finalizarLexer();
+    guardar_tabla();
+
+    FILE *salida = fopen("traduccion.py", "w");
+    if (salida != NULL) {
+        if (traduccion != NULL && erroresSintacticos == 0)
+            fputs(traduccion, salida);
+        fclose(salida);
+    }
+    fclose(archivoErrores);
+    return resultado != 0 || erroresSintacticos != 0 || erroresSemanticos != 0 ||
+           totalErroresLexicos != 0 ? 1 : 0;
+}

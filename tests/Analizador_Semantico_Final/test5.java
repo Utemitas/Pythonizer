@@ -8,8 +8,8 @@ public class test5 {
     }
 
     public static void main(String[] args) {
-        int total = sumar(5, 3);
+        int total = test5.sumar(5, 3);
         System.out.println("Suma: " + total);
-        System.out.println("¿Es par? " + esPar(total));
+        System.out.println("¿Es par? " + test5.esPar(total));
     }
 }   

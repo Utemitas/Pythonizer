@@ -15,6 +15,7 @@ from typing import Optional, Tuple
 
 # Carpeta de pruebas del proyecto: ../tests relativo a src/
 TESTS_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "tests"))
+ANALIZADOR_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "anaFlexBison"))
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class Entrada:
     etiqueta: str                    # texto que ve el usuario
     extensiones: Tuple[str, ...]     # (".java",), (".txt",)
     rol: Optional[str] = None        # rol de archivos_prueba.clasificar (G1 / AccionesG1 / P1G1)
+    archivo_predeterminado: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,7 @@ class Algoritmo:
     descripcion: str
     carpeta: str                     # relativa a tests/
     entradas: Tuple[Entrada, ...]
+    compilacion: Optional[str] = None
 
     @property
     def carpeta_abs(self) -> str:
@@ -51,6 +54,18 @@ class Fase:
 
 _PROGRAMA_JAVA = Entrada("programa", "Programa fuente (.java)", (".java",))
 _GRAMATICA = Entrada("gramatica", "Gramática (.txt)", (".txt",), rol="gramatica")
+_LEXER_FLEX = Entrada(
+    "lexer", "Analizador léxico Flex (.l)", (".l",),
+    archivo_predeterminado=os.path.join(ANALIZADOR_DIR, "lexer.l"),
+)
+_PARSER_BISON = Entrada(
+    "parser", "Analizador sintáctico Bison (.y)", (".y",),
+    archivo_predeterminado=os.path.join(ANALIZADOR_DIR, "parser.y"),
+)
+_PARSER_SEMANTICO_BISON = Entrada(
+    "parser", "Analizador semántico Bison (.y)", (".y",),
+    archivo_predeterminado=os.path.join(ANALIZADOR_DIR, "parser_semantico.y"),
+)
 
 
 FASES: Tuple[Fase, ...] = (
@@ -64,7 +79,7 @@ FASES: Tuple[Fase, ...] = (
         Algoritmo(
             "lexico_flex", "Analizador léxico con Flex",
             "Reconoce los tokens del programa fuente con el analizador generado por Flex.",
-            "FlexBison", (_PROGRAMA_JAVA,),
+            "FlexBison", (_LEXER_FLEX, _PROGRAMA_JAVA), compilacion="flex",
         ),
     )),
     Fase(2, "Análisis sintáctico", (
@@ -92,7 +107,8 @@ FASES: Tuple[Fase, ...] = (
         Algoritmo(
             "sintactico_bison", "Analizador sintáctico con Bison",
             "Analiza el programa fuente con el analizador generado por Bison.",
-            "FlexBison", (_PROGRAMA_JAVA,),
+            "FlexBison", (_LEXER_FLEX, _PARSER_BISON, _PROGRAMA_JAVA),
+            compilacion="bison",
         ),
         Algoritmo(
             "sintactico_final", "Analizador sintáctico final (Java)",
@@ -115,6 +131,13 @@ FASES: Tuple[Fase, ...] = (
             "semantico_final", "Analizador semántico final (Java → Python)",
             "Comprueba tipos, construye la tabla de símbolos y traduce el programa a Python.",
             "Analizador_Semantico_Final", (_PROGRAMA_JAVA,),
+        ),
+        Algoritmo(
+            "semantico_bison", "Analizador semántico con Bison (Java → Python)",
+            "Genera la tira de tokens, la tabla de símbolos, la traducción a Python y los errores.",
+            "Analizador_Semantico_Final",
+            (_LEXER_FLEX, _PARSER_SEMANTICO_BISON, _PROGRAMA_JAVA),
+            compilacion="semantico_bison",
         ),
     )),
 )

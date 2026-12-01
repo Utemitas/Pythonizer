@@ -274,11 +274,11 @@ class ExplorerTree(QTreeView):
 
 
 class JavaFileSystemModel(QFileSystemModel):
-    #Modelo de archivos que solo muestra carpetas y archivos .java / .txt.
+    # Modelo con carpetas, fuentes Java/Flex/Bison y archivos de texto.
     def __init__(self, parent=None):
         super().__init__(parent)
         self._abiertas: set[str] = set()  # carpetas expandidas (icono de carpeta abierta)
-        self.setNameFilters(["*.java", "*.txt"])
+        self.setNameFilters(["*.java", "*.txt", "*.l", "*.y"])
         self.setNameFilterDisables(False)  # oculta en vez de solo deshabilitar
         self.setFilter(
             QDir.Filter.AllDirs | QDir.Filter.Files
@@ -300,7 +300,7 @@ class JavaFileSystemModel(QFileSystemModel):
 
 
 class ExplorerPanel(QWidget):
-    fileOpened = pyqtSignal(str)          # emitido al doble click en un .java o .txt
+    fileOpened = pyqtSignal(str)          # emitido al doble click en un archivo soportado
     rootChanged = pyqtSignal(str)         # emitido al abrir una carpeta nueva
 
     def __init__(self, parent=None):
@@ -472,7 +472,9 @@ class ExplorerPanel(QWidget):
 
     def open_file_dialog(self):
         path, _ = QFileDialog.getOpenFileName(self.window(), "Abrir archivo", "",
-            "Archivos soportados (*.java *.txt);;Java Files (*.java);;Text Files (*.txt)")
+            "Archivos soportados (*.java *.txt *.l *.y);;"
+            "Java Files (*.java);;Flex Files (*.l);;Bison Files (*.y);;"
+            "Text Files (*.txt)")
         if path:
             self.open_folder(os.path.dirname(path))
             self.fileOpened.emit(path)
@@ -482,7 +484,7 @@ class ExplorerPanel(QWidget):
 
     def _on_activate(self, index):
         path = self.model.filePath(index)
-        if os.path.isfile(path) and path.lower().endswith((".java", ".txt")):
+        if os.path.isfile(path) and path.lower().endswith((".java", ".txt", ".l", ".y")):
             self.fileOpened.emit(path)
 
     def _prompt(self) -> NamePrompt:

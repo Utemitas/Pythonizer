@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
     QLabel, QMessageBox, QPushButton, QVBoxLayout,
 )
 
+from anaFlexBison.ejecutor import ErrorFlexBison
 from anaSINanaSEM.anaSem.archivos_prueba import ArchivosPrueba, clasificar, _orden_natural
 from ui.fases import Algoritmo, Entrada, Fase, TESTS_DIR
 from ui.settings import ACCENT, MUTED_TEXT
@@ -39,11 +40,14 @@ def _acepta(entrada: Entrada, ruta: str) -> bool:
 class EntradasDialog(QDialog):
     def __init__(self, parent, fase: Fase, algoritmo: Algoritmo,
                  abiertas: Iterable[str] = (), actual: Optional[str] = None,
-                 abrir_archivo: Optional[Callable[[str], None]] = None):
+                 abrir_archivo: Optional[Callable[[str], None]] = None,
+                 compilar_archivos: Optional[Callable[[Algoritmo, Dict[str, str]], str]] = None):
         super().__init__(parent)
         self.algoritmo = algoritmo
         self.carpeta = algoritmo.carpeta_abs
         self._abrir_archivo = abrir_archivo
+        self._compilar_archivos = compilar_archivos
+        self._ejecutable_compilado = ""
         if not os.path.isdir(self.carpeta):
             self.carpeta = TESTS_DIR
         self._abiertas = [r for r in abiertas if r]
@@ -108,8 +112,17 @@ class EntradasDialog(QDialog):
 
         botones = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        botones.button(QDialogButtonBox.StandardButton.Ok).setText("Ejecutar")
-        botones.button(QDialogButtonBox.StandardButton.Ok).setDefault(True)
+        self._boton_ejecutar = botones.button(QDialogButtonBox.StandardButton.Ok)
+        self._boton_ejecutar.setText("Ejecutar")
+        self._boton_ejecutar.setDefault(True)
+        if algoritmo.compilacion:
+            compilar = QPushButton("Compilar")
+            compilar.setAutoDefault(False)
+            compilar.clicked.connect(self._compilar)
+            botones.addButton(compilar, QDialogButtonBox.ButtonRole.ActionRole)
+            for clave, combo in self._combos.items():
+                if clave in ("lexer", "parser"):
+                    combo.currentIndexChanged.connect(self._invalidar_compilacion)
         botones.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
         botones.accepted.connect(self._aceptar)
         botones.rejected.connect(self.reject)
@@ -121,6 +134,9 @@ class EntradasDialog(QDialog):
     # lista de archivos de cada entrada
 
     def _llenar(self, entrada: Entrada, combo: QComboBox) -> None:
+        predeterminado = entrada.archivo_predeterminado
+        if predeterminado and os.path.isfile(predeterminado):
+            combo.addItem(os.path.basename(predeterminado), predeterminado)
         try:
             nombres = sorted(os.listdir(self.carpeta), key=_orden_natural)
         except OSError:
@@ -201,9 +217,45 @@ class EntradasDialog(QDialog):
         ruta = self._combos[entrada.clave].currentData()
         if ruta and self._abrir_archivo is not None:
             self._abrir_archivo(ruta)
-            self.reject()
+            if not self.algoritmo.compilacion:
+                self.reject()
 
     # ------------------------------------------------------------------ #
+
+    def _invalidar_compilacion(self, _indice: int) -> None:
+        self._ejecutable_compilado = ""
+
+    def _compilar(self) -> None:
+        if self._compilar_archivos is None:
+            QMessageBox.critical(self, "Error de compilación", "No se configuró el compilador.")
+            return
+        faltan = [
+            entrada.etiqueta for entrada in self.algoritmo.entradas
+            if entrada.clave in ("lexer", "parser")
+            and not self._combos[entrada.clave].currentData()
+        ]
+        if faltan:
+            QMessageBox.warning(self, "Faltan archivos", "Elige: " + ", ".join(faltan))
+            return
+        try:
+            self._ejecutable_compilado = self._compilar_archivos(
+                self.algoritmo, self.rutas()
+            )
+        except ErrorFlexBison as error:
+            self._ejecutable_compilado = ""
+            QMessageBox.critical(self, "Compilación fallida", str(error))
+            return
+        except OSError as error:
+            self._ejecutable_compilado = ""
+            QMessageBox.critical(self, "Compilación fallida", str(error))
+            return
+
+        QMessageBox.information(
+            self,
+            "Compilación exitosa",
+            "La compilación terminó correctamente. Ahora puedes elegir el archivo "
+            "Java y presionar Ejecutar.",
+        )
 
     def _aceptar(self) -> None:
         faltan = [e.etiqueta for e in self.algoritmo.entradas
@@ -212,7 +264,15 @@ class EntradasDialog(QDialog):
             QMessageBox.warning(self, "Faltan entradas",
                                 "Elige: " + ", ".join(faltan))
             return
+        if self.algoritmo.compilacion and not self._ejecutable_compilado:
+            QMessageBox.warning(
+                self, "Falta compilar", "Presiona Compilar antes de ejecutar el análisis."
+            )
+            return
         self.accept()
 
     def rutas(self) -> Dict[str, str]:
-        return {clave: combo.currentData() for clave, combo in self._combos.items()}
+        rutas = {clave: combo.currentData() for clave, combo in self._combos.items()}
+        if self._ejecutable_compilado:
+            rutas["ejecutable"] = self._ejecutable_compilado
+        return rutas

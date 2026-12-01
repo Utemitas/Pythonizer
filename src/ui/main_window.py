@@ -29,7 +29,13 @@ from ui.analisis_sintactico_window import AnalisisSintacticoWindow
 from ui.analizador_sintactico_final_window import AnalizadorSintacticoFinalWindow
 from ui.flex_bison_window import FlexWindow, BisonWindow, diagnosticos
 from ui.results_window import ResultsWindow
-from anaFlexBison.ejecutor import analizar as analizar_flex_bison, ErrorFlexBison
+from anaFlexBison.ejecutor import (
+    RESULTADOS_FLEXBISON_DIR,
+    analizar as analizar_flex_bison,
+    analizar_semantico_bison,
+    compilar_fuentes,
+    ErrorFlexBison,
+)
 from anaSINanaSEM.Coleccion_Canonica.coleccioncanonica import ColeccionCanonica
 from anaSINanaSEM.Tabla_Analisis.tabla_analisis import TablaAnalisis
 from anaSINanaSEM.gramatica import Gramatica
@@ -39,11 +45,14 @@ from anaSINanaSEM.anaSinLR import AnaSinLR
 from anaSINanaSEM.anaSem import AnaSemLR, ErrorAccionSemantica, TablaAcciones
 from ui.analizador_semantico_window import AnalizadorSemanticoWindow
 from ui.analizador_semantico_final_window import AnalizadorSemanticoFinalWindow
+from ui.semantico_bison_window import SemanticoBisonWindow
 from ui.entradas_dialog import EntradasDialog
-from ui.fases import FASES, TESTS_DIR, Algoritmo, Fase
+from ui.fases import ANALIZADOR_DIR, FASES, TESTS_DIR, Algoritmo, Fase
 
 RESULTADOS_COMPILADOR_DIR = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "Resultados_Compilador")
+    os.path.join(
+        os.path.dirname(__file__), "..", "..", "Resultados", "Resultados_Compilador"
+    )
 )
 
 _qt_message_handler_anterior = None
@@ -157,6 +166,7 @@ class MainWindow(QMainWindow):
 
         self._open_tabs: dict[str, int] = {}  # path -> tab index
         self._results_window: ResultsWindow | None = None
+        self._dialogo_entradas: EntradasDialog | None = None
         self._algoritmo_seleccionado: tuple[Fase, Algoritmo] | None = None
         self.settings = AppSettings()
         self.colors = self.settings.get_colors()
@@ -342,7 +352,7 @@ class MainWindow(QMainWindow):
             if not self._cerrar_archivos_abiertos():
                 return
         self._algoritmo_seleccionado = (fase, algoritmo)
-        carpeta = algoritmo.carpeta_abs
+        carpeta = ANALIZADOR_DIR if algoritmo.compilacion else algoritmo.carpeta_abs
         if not os.path.isdir(carpeta):
             carpeta = TESTS_DIR
         self.explorer.open_folder(carpeta)
@@ -358,11 +368,39 @@ class MainWindow(QMainWindow):
         dialogo = EntradasDialog(
             self, fase, algoritmo, abiertas=abiertas, actual=actual,
             abrir_archivo=self.open_file,
+            compilar_archivos=self._compilar_entradas,
         )
-        self.explorer.open_folder(dialogo.carpeta)
+        if not algoritmo.compilacion:
+            self.explorer.open_folder(dialogo.carpeta)
         self.explorer.show()
+        if algoritmo.compilacion:
+            dialogo.setModal(False)
+            dialogo.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self._dialogo_entradas = dialogo
+            dialogo.accepted.connect(
+                lambda f=fase, a=algoritmo, d=dialogo:
+                    self._ejecutar_con_entradas(f, a, d)
+            )
+            dialogo.finished.connect(
+                lambda _resultado, d=dialogo:
+                    self._limpiar_dialogo_entradas(d)
+            )
+            dialogo.show()
+            dialogo.raise_()
+            dialogo.activateWindow()
+            return
+
         if dialogo.exec() != QDialog.DialogCode.Accepted:
             return
+        self._ejecutar_con_entradas(fase, algoritmo, dialogo)
+
+    def _limpiar_dialogo_entradas(self, dialogo: EntradasDialog) -> None:
+        if self._dialogo_entradas is dialogo:
+            self._dialogo_entradas = None
+
+    def _ejecutar_con_entradas(
+        self, fase: Fase, algoritmo: Algoritmo, dialogo: EntradasDialog
+    ) -> None:
         rutas = dialogo.rutas()
 
         if self._results_window is not None:
@@ -371,7 +409,8 @@ class MainWindow(QMainWindow):
 
         ejecutores = {
             "lexico_afd": lambda: self._show_lexer(rutas["programa"]),
-            "lexico_flex": lambda: self._show_flex_bison(rutas["programa"], FlexWindow),
+            "lexico_flex": lambda: self._show_flex_bison(
+                rutas["programa"], FlexWindow, rutas["ejecutable"]),
             "primeros_siguientes": lambda: self._show_primeros_siguientes(
                 self._leer_o_avisar(rutas["gramatica"])),
             "coleccion_canonica": lambda: self._show_coleccion_canonica(
@@ -380,15 +419,34 @@ class MainWindow(QMainWindow):
                 self._leer_o_avisar(rutas["gramatica"])),
             "sintactico_lr": lambda: self._show_analisis_sintactico(
                 rutas["gramatica"], rutas["programa"]),
-            "sintactico_bison": lambda: self._show_flex_bison(rutas["programa"], BisonWindow),
+            "sintactico_bison": lambda: self._show_flex_bison(
+                rutas["programa"], BisonWindow, rutas["ejecutable"]),
             "sintactico_final": lambda: self._show_analizador_sintactico_final(
                 rutas["programa"]),
             "semantico": lambda: self._analisis_semantico(
                 rutas["gramatica"], rutas["acciones"], rutas["programa"]),
             "semantico_final": lambda: self._show_analizador_semantico_final(
                 rutas["programa"]),
+            "semantico_bison": lambda: self._show_semantico_bison(
+                rutas["programa"], rutas["ejecutable"]),
         }
         ejecutores[algoritmo.id]()
+
+    def _compilar_entradas(self, algoritmo: Algoritmo, rutas: dict) -> str:
+        try:
+            lexer_codigo = self._leer_archivo(rutas["lexer"])
+            parser_codigo = (
+                self._leer_archivo(rutas["parser"]) if rutas.get("parser") else None
+            )
+        except OSError as error:
+            raise ErrorFlexBison(f"No se pudo leer el archivo seleccionado: {error}") from error
+        return compilar_fuentes(
+            rutas["lexer"],
+            rutas.get("parser"),
+            algoritmo.compilacion,
+            lexer_codigo=lexer_codigo,
+            parser_codigo=parser_codigo,
+        )
 
     def _leer_o_avisar(self, path: str) -> "str | None":
         try:
@@ -429,12 +487,14 @@ class MainWindow(QMainWindow):
         self.lexer.lexerFuente(code)
         return LexerWindow(None, self.lexer.reporte())
 
-    def _show_flex_bison(self, path: str, ventana) -> None:
+    def _show_flex_bison(self, path: str, ventana, ejecutable: str = None) -> None:
         code, programa, editor = self._programa(path)
         if code is None:
             return
         try:
-            resultado = analizar_flex_bison(code, solo_lexer=ventana is FlexWindow)
+            resultado = analizar_flex_bison(
+                code, solo_lexer=ventana is FlexWindow, ejecutable=ejecutable
+            )
         except ErrorFlexBison as e:
             QMessageBox.critical(self, "Error con Flex/Bison", str(e))
             return
@@ -497,6 +557,56 @@ class MainWindow(QMainWindow):
                 errores_lexicos=lexer.tablaErrores,
                 errores_sintacticos=errores_sintacticos,
                 programa=programa,
+            )
+        )
+
+    def _show_semantico_bison(self, path: str, ejecutable: str = None) -> None:
+        code, programa, editor = self._programa(path)
+        if code is None:
+            return
+        try:
+            resultado = analizar_semantico_bison(code, ejecutable=ejecutable)
+        except ErrorFlexBison as error:
+            QMessageBox.critical(self, "Error con el analizador semántico Bison", str(error))
+            return
+        except Exception as error:
+            QMessageBox.critical(
+                self, "Error al analizar", f"{type(error).__name__}: {error}"
+            )
+            return
+
+        if editor is not None:
+            editor.set_diagnostics(
+                Diagnostico(int(linea), int(columna), descripcion, 1)
+                for _, linea, columna, descripcion in resultado.errores
+            )
+
+        ruta_resultado = ""
+        if resultado.aceptado and resultado.traduccion:
+            nombre_resultado = (
+                os.path.splitext(os.path.basename(os.path.abspath(path)))[0]
+                + "_resultado.py"
+            )
+            ruta_resultado = os.path.join(RESULTADOS_FLEXBISON_DIR, nombre_resultado)
+            try:
+                os.makedirs(RESULTADOS_FLEXBISON_DIR, exist_ok=True)
+                with open(ruta_resultado, "w", encoding="utf-8", newline="\n") as archivo:
+                    archivo.write(resultado.traduccion)
+            except OSError as error:
+                QMessageBox.warning(
+                    self,
+                    "No se pudo guardar la traducción",
+                    f"No se pudo guardar {ruta_resultado}:\n{error}",
+                )
+                ruta_resultado = ""
+
+        self._mostrar_resultado(
+            SemanticoBisonWindow(
+                None,
+                resultado,
+                programa,
+                ruta_resultado,
+                colors=self.colors,
             )
         )
 
@@ -1097,8 +1207,11 @@ class MainWindow(QMainWindow):
     # manejo de pestañas / archivos
 
     def open_file(self, path: str):
-        if not path.lower().endswith((".java", ".txt")):
-            QMessageBox.warning(self, "Archivo no válido", "Solo se admiten archivos .java y .txt")
+        if not path.lower().endswith((".java", ".txt", ".l", ".y")):
+            QMessageBox.warning(
+                self, "Archivo no válido",
+                "Solo se admiten archivos .java, .txt, .l y .y",
+            )
             return
 
         if path in self._open_tabs:
@@ -1109,8 +1222,8 @@ class MainWindow(QMainWindow):
         editor.apply_colors(
             self.colors["workspace_bg"], self.colors["text_color"], self.colors["selection_bg"]
         )
-        if path.lower().endswith(".txt"):
-            editor.highlighter.setDocument(None)  # sin resaltado de Java en gramáticas
+        if not path.lower().endswith(".java"):
+            editor.highlighter.setDocument(None)
         try:
             with open(path, "r", encoding="utf-8") as f:
                 editor.setPlainText(f.read())
@@ -1199,11 +1312,18 @@ class MainWindow(QMainWindow):
         if editor is None:
             return
         path, selected = QFileDialog.getSaveFileName(
-            self, "Guardar como", "", "Java Files (*.java);;Text Files (*.txt)"
+            self, "Guardar como", "",
+            "Java Files (*.java);;Flex Files (*.l);;Bison Files (*.y);;Text Files (*.txt)",
         )
         if path:
-            if not path.lower().endswith((".java", ".txt")):
-                path += ".txt" if "*.txt" in selected else ".java"
+            if not path.lower().endswith((".java", ".txt", ".l", ".y")):
+                extension = {
+                    "*.java": ".java",
+                    "*.l": ".l",
+                    "*.y": ".y",
+                    "*.txt": ".txt",
+                }.get(selected, ".java")
+                path += extension
             with open(path, "w", encoding="utf-8") as f:
                 f.write(editor.toPlainText())
             editor.document().setModified(False)
