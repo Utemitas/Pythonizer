@@ -20,6 +20,7 @@ class AnalizadorSemanticoFinalWindow(AnalizadorSemanticoWindow):
         errores_sintacticos=None,
         colors: dict = None,
         mensaje_resultado: str = "",
+        traduccion: str = None,
     ):
         nombres = nombres or {}
         programa = nombres.get("programa", "")
@@ -37,4 +38,5 @@ class AnalizadorSemanticoFinalWindow(AnalizadorSemanticoWindow):
             title=f"Pythonizer — Analizador Semántico Final — {programa}".rstrip(" —"),
             solo_final=True,
             mensaje_resultado=mensaje_resultado,
+            traduccion=traduccion,
         )

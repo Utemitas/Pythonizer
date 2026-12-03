@@ -1,20 +1,28 @@
-Comp ListDecTipo DecTipo Ident Nombre TipoPrim TipoBase Tipo Dims Mods Mod CuerpoCl ListMiem Miembro ListParamOp ListParam Param Bloque ListSentB SentB DeclVarL ListDecl Decl Inic InicArr ListInic Sent SentCer SentAb SentSim CabFor ForInit ForUpd ExpOp SentSwitch GpsSwitch GpSwitch EtqSwitch SentTry ListCatch Catch ClFinally ListExp ArgsOp Exp Asig OpAsig Izq ExpCond ExpOrLog ExpAndLog ExpOrBit ExpXor ExpAndBit ExpIgual ExpRel ExpDesp ExpAdit ExpMult ExpUn Conv ExpPost Prim Lit AccCampo AccArr LlamMet LlamSal FlujoSal MetSal MetScan EntStd NuevoObj NuevoArr ListDimExp
-class try catch finally if else while do for switch case default return break continue new this void byte short int long char float double boolean String Scanner System out in print println printf next nextLine nextInt nextLong nextShort nextByte nextFloat nextDouble nextBoolean nextBigInteger nextBigDecimal true false null args public private static final id nint nlong nfloat ndouble cadena caracter + - * / % ++ -- ! ~ == != < > <= >= && or_log & or_bit ^ << >> >>> = += -= *= /= %= &= or_asig ^= <<= >>= >>>= ? : . , ; ( ) [ ] { }
+Comp ListDecTipo DecTipo Ident Nombre TipoPrim TipoBase Tipo Dims Mods Mod CuerpoCl ListMiem Miembro ListParamOp ListParam Param Bloque ListSentB SentB DeclVarL ListDecl Decl Inic InicArr ListInic Sent SentCer SentAb SentSim CabFor ForInit ForUpd ExpOp SentSwitch GpsSwitch GpSwitch EtqSwitch SentTry ListCatch Catch ClFinally ListExp ArgsOp Exp Asig OpAsig Izq ExpCond ExpOrLog ExpAndLog ExpOrBit ExpXor ExpAndBit ExpIgual ExpRel ExpDesp ExpAdit ExpMult ExpUn Conv ExpPost Prim Lit AccCampo AccArr LlamMet LlamSal FlujoSal MetSal MetScan EntStd NuevoObj NuevoArr ListDimExp PaqOp ListImp Import NomImp Herencia ListNom ThrowsOp DimNom Recursos ListRec Rec ListExc
+class try catch finally if else while do for switch case default return break continue new this void byte short int long char float double boolean String Scanner System out in print println printf next nextLine nextInt nextLong nextShort nextByte nextFloat nextDouble nextBoolean nextBigInteger nextBigDecimal true false null args public private static final id nint nlong nfloat ndouble cadena caracter + - * / % ++ -- ! ~ == != < > <= >= && or_log & or_bit ^ << >> >>> = += -= *= /= %= &= or_asig ^= <<= >>= >>>= ? : . , ; ( ) [ ] { } package import extends implements throws throw super protected
 Comp' -> Comp $
-Comp -> ListDecTipo
+Comp -> PaqOp ListImp ListDecTipo
+PaqOp -> ε | package NomImp ;
+ListImp -> ε | ListImp Import
+Import -> import NomImp ; | import static NomImp ; | import NomImp . * ; | import static NomImp . * ;
+NomImp -> Ident | NomImp . Ident | NomImp . Scanner
 ListDecTipo -> ε | ListDecTipo DecTipo
-DecTipo -> Mods class Ident CuerpoCl
-Ident -> id | args
+DecTipo -> Mods class Ident Herencia CuerpoCl
+Herencia -> ε | extends Nombre | implements ListNom | extends Nombre implements ListNom
+ListNom -> Nombre | ListNom , Nombre
+Ident -> id | args | in | out
 Nombre -> Ident | Nombre . Ident
 TipoPrim -> byte | short | int | long | char | float | double | boolean
 TipoBase -> TipoPrim | Nombre | String | Scanner
-Tipo -> TipoBase | TipoBase Dims
+Tipo -> TipoBase | TipoBase Dims | DimNom
+DimNom -> Nombre [ ] | DimNom [ ]
 Dims -> [ ] | Dims [ ]
 Mods -> ε | Mods Mod
-Mod -> public | private | static | final
+Mod -> public | private | protected | static | final
 CuerpoCl -> { ListMiem }
 ListMiem -> ε | ListMiem Miembro
-Miembro -> Mods Tipo Ident ( ListParamOp ) Bloque | Mods void Ident ( ListParamOp ) Bloque | Mods Ident ( ListParamOp ) Bloque | Mods Tipo ListDecl ;
+Miembro -> Mods Tipo Ident ( ListParamOp ) ThrowsOp Bloque | Mods void Ident ( ListParamOp ) ThrowsOp Bloque | Mods Ident ( ListParamOp ) ThrowsOp Bloque | Mods Tipo ListDecl ;
+ThrowsOp -> ε | throws ListNom
 ListParamOp -> ε | ListParam
 ListParam -> Param | ListParam , Param
 Param -> Tipo Ident
@@ -30,7 +38,7 @@ ListInic -> Inic | ListInic , Inic
 Sent -> SentCer | SentAb
 SentCer -> SentSim | if ( Exp ) SentCer else SentCer | while ( Exp ) SentCer | do SentCer while ( Exp ) ; | for ( CabFor ) SentCer
 SentAb -> if ( Exp ) Sent | if ( Exp ) SentCer else SentAb | while ( Exp ) SentAb | do SentAb while ( Exp ) ; | for ( CabFor ) SentAb
-SentSim -> ; | Bloque | Exp ; | SentSwitch | return ; | return Exp ; | break ; | continue ; | SentTry
+SentSim -> ; | Bloque | Exp ; | SentSwitch | return ; | return Exp ; | break ; | continue ; | throw Exp ; | SentTry
 CabFor -> ForInit ; ExpOp ; ForUpd | Tipo Ident : Exp
 ForInit -> ε | ListExp | DeclVarL
 ForUpd -> ε | ListExp
@@ -39,9 +47,13 @@ SentSwitch -> switch ( Exp ) { } | switch ( Exp ) { GpsSwitch }
 GpsSwitch -> GpSwitch | GpsSwitch GpSwitch
 GpSwitch -> EtqSwitch ListSentB
 EtqSwitch -> case ExpCond : | default :
-SentTry -> try Bloque ListCatch | try Bloque ListCatch ClFinally | try Bloque ClFinally
+SentTry -> try Bloque ListCatch | try Bloque ListCatch ClFinally | try Bloque ClFinally | try ( Recursos ) Bloque | try ( Recursos ) Bloque ListCatch | try ( Recursos ) Bloque ListCatch ClFinally | try ( Recursos ) Bloque ClFinally
+Recursos -> ListRec | ListRec ;
+ListRec -> Rec | ListRec ; Rec
+Rec -> Tipo Ident = Exp
 ListCatch -> Catch | ListCatch Catch
-Catch -> catch ( Tipo Ident ) Bloque
+Catch -> catch ( Tipo Ident ) Bloque | catch ( Nombre or_bit ListExc Ident ) Bloque
+ListExc -> Nombre | ListExc or_bit Nombre
 ClFinally -> finally Bloque
 ListExp -> Exp | ListExp , Exp
 ArgsOp -> ε | ListExp
@@ -66,8 +78,8 @@ ExpPost -> Prim | Nombre | ExpPost ++ | ExpPost --
 Prim -> Lit | this | ( Exp ) | LlamMet | AccCampo | AccArr | NuevoObj | NuevoArr | EntStd
 Lit -> nint | nlong | nfloat | ndouble | caracter | cadena | true | false | null
 AccCampo -> Prim . Ident
-AccArr -> Nombre [ Exp ] | AccArr [ Exp ]
-LlamMet -> Nombre ( ArgsOp ) | Nombre . MetScan ( ArgsOp ) | Prim . Ident ( ArgsOp ) | Prim . MetScan ( ArgsOp ) | String . Ident ( ArgsOp ) | LlamSal
+AccArr -> Nombre [ Exp ] | AccCampo [ Exp ] | AccArr [ Exp ]
+LlamMet -> Nombre ( ArgsOp ) | Nombre . MetScan ( ArgsOp ) | Prim . Ident ( ArgsOp ) | Prim . MetScan ( ArgsOp ) | String . Ident ( ArgsOp ) | Nombre . MetSal ( ArgsOp ) | Prim . MetSal ( ArgsOp ) | super ( ArgsOp ) | super . Ident ( ArgsOp ) | LlamSal
 LlamSal -> System . FlujoSal . MetSal ( ArgsOp )
 FlujoSal -> out | id
 MetSal -> print | println | printf

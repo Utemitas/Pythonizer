@@ -52,6 +52,7 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         title: str = None,
         solo_final: bool = False,
         mensaje_resultado: str = "",
+        traduccion: str = None,
     ):
         """`textos` y `nombres` tienen las llaves 'gramatica', 'acciones' y
         'programa' (contenido y nombre de archivo de cada uno)."""
@@ -77,6 +78,7 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         if mensaje_resultado:
             texto_banner = f"{texto_banner}\n{mensaje_resultado}"
         banner = self.make_banner(texto_banner, correcto)
+        self._traduccion_final = traduccion    # sustituye a la del analizador
 
         if solo_final:
             paginas = [
@@ -198,7 +200,8 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         )
 
     def _pagina_traduccion(self, analizador):
-        return self._pagina_texto(self._texto_traduccion(analizador))
+        return self._pagina_texto(
+            self._traduccion_final or self._texto_traduccion(analizador))
 
     def _pagina_arbol(self, analizador):
         pagina = QWidget()

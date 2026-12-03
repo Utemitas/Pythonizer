@@ -1,3 +1,5 @@
+import json
+
 from PyQt6.QtCore import QSettings
 from PyQt6.QtGui import QColor, QPalette
 
@@ -163,6 +165,31 @@ class AppSettings:
             self._qs.setValue("last_folder", path)
         else:
             self._qs.remove("last_folder")
+
+    # ---------------------------------------------------------------- #
+    # zoom del editor (tamaño de letra en píxeles)
+
+    def get_font_px(self, por_omision: int) -> int:
+        try:
+            return int(self._qs.value("editor_font_px", por_omision))
+        except (TypeError, ValueError):
+            return por_omision
+
+    def set_font_px(self, px: int):
+        self._qs.setValue("editor_font_px", px)
+
+    # ---------------------------------------------------------------- #
+    # sesión: ventana, pestañas abiertas y última tarea
+
+    def get_session(self) -> dict:
+        try:
+            sesion = json.loads(self._qs.value("session", "") or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return sesion if isinstance(sesion, dict) else {}
+
+    def set_session(self, sesion: dict):
+        self._qs.setValue("session", json.dumps(sesion))
 
     # ---------------------------------------------------------------- #
     # colores del tema

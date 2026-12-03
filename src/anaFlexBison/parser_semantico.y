@@ -33,6 +33,9 @@ static char ambitoActual[256] = "<campos>";
 static char tipoDeclaracion[64] = "desconocido";
 static char modificadoresActuales[128] = "";
 static char nombreClase[256] = "";
+static char clasePrincipal[256] = "";   /* primera clase con static void main */
+static int cantidadClases = 0;
+static char ambitoCampos[300] = "<campos>";
 static char selectorSwitch[1024] = "";
 static int cantidadCasosSwitch = 0;
 static unsigned int secuenciaMetodo = 0;
@@ -61,9 +64,18 @@ static void terminar_metodo(void);
 static char *crear_metodo(const char *modificadores, const char *tipo,
                           const char *nombre, const char *parametros,
                           const char *cuerpo, int constructor);
+static int es_nombre_simple(const char *codigo);
+static char *inicializar_arreglo(const char *tipo, char *codigo);
 static char *crear_bucle(const char *inicio, const char *condicion,
                          const char *actualizacion, const char *cuerpo);
 static char *quitar_breaks_switch(const char *cuerpo);
+static void comenzar_clase(const char *nombre);
+static char *crear_clase(const char *nombre, const char *base, const char *cuerpo);
+static char *crear_programa(const char *clases);
+static const char *excepcion_python(const char *tipo);
+static void registrar_local(const char *nombre, const char *tipo, const char *dato);
+static ValorExpr agrupar(ValorExpr interior);
+static ValorExpr incremento(ValorExpr objetivo, const char *signo, int prefijo);
 
 %}
 
@@ -72,6 +84,8 @@ typedef struct ValorExpr {
     char *codigo;
     char *tipo;
     char *valor;
+    char *sentencia;     /* forma de sentencia de ++/-- (NULL si no aplica) */
+    int esAsignacion;    /* asignación simple: dentro de ( ) necesita := */
 } ValorExpr;
 }
 
@@ -123,6 +137,7 @@ typedef struct ValorExpr {
 %type <str> ListaInicializadores Bloque Sentencias Sentencia Declaracion
 %type <str> TipoDeclaracion
 %type <str> CasosSwitch CasoSwitch
+%type <str> Clases Clase Herencia ListaNombres Capturas Captura TiposExc Recursos ListaRecursos Recurso
 %type <str> Argumentos ArgumentosOpc ActualizacionFor
 %type <str> CondicionOpc
 %type <expr> Expresion Primario Postfijo
@@ -152,21 +167,54 @@ typedef struct ValorExpr {
 %%
 
 Programa
+    : PaqueteOpc Importaciones Clases { traduccion = crear_programa($3); }
+    ;
+
+PaqueteOpc
+    : %empty
+    | PR_PACKAGE NombreImp ';'
+    ;
+
+Importaciones
+    : %empty
+    | Importaciones PR_IMPORT NombreImp ';'
+    | Importaciones PR_IMPORT NombreImp '.' '*' ';'
+    | Importaciones PR_IMPORT PR_STATIC NombreImp ';'
+    | Importaciones PR_IMPORT PR_STATIC NombreImp '.' '*' ';'
+    ;
+
+NombreImp
+    : NombreTipo
+    | NombreImp '.' NombreTipo
+    ;
+
+Clases
+    : Clase                  { $$ = $1; }
+    | Clases Clase           { $$ = formatear("%s\n%s", $1, $2); }
+    ;
+
+Clase
     : Modificadores PR_CLASS NombreTipo
-      { strncpy(nombreClase, $3, sizeof(nombreClase) - 1); }
-      '{' Miembros '}'
-      {
-          if (tieneMainEstatico) {
-              traduccion = formatear(
-                  "import sys\n\nclass %s:\n%s\n\n"
-                  "if __name__ == \"__main__\":\n"
-                  "    %s.main(sys.argv[1:] if hasattr(sys, \"argv\") else [])\n",
-                  identificador_python($3), indentar($6), identificador_python($3));
-          } else {
-              traduccion = formatear("class %s:\n%s\n",
-                                     identificador_python($3), indentar($6));
-          }
-      }
+      { comenzar_clase($3); }
+      Herencia '{' Miembros '}'
+      { $$ = crear_clase($3, $5, $7); }
+    ;
+
+Herencia
+    : %empty                          { $$ = strdup(""); }
+    | PR_EXTENDS NombreTipo           { $$ = $2; }
+    | PR_IMPLEMENTS ListaNombres      { $$ = strdup(""); }
+    | PR_EXTENDS NombreTipo PR_IMPLEMENTS ListaNombres { $$ = $2; }
+    ;
+
+ListaNombres
+    : NombreTipo
+    | ListaNombres ',' NombreTipo
+    ;
+
+ThrowsOpc
+    : %empty
+    | PR_THROWS ListaNombres
     ;
 
 Modificadores
@@ -198,29 +246,29 @@ MiembroTipado
     : Declaradores ';'       { $$ = unir($1, "\n"); }
     | IDENTIFICADOR '('
       { comenzar_metodo($1); }
-      Parametros ')' Bloque
+      Parametros ')' ThrowsOpc Bloque
       {
           $$ = crear_metodo(modificadoresActuales, tipoDeclaracion,
-                            $1, $4, $6, 0);
+                            $1, $4, $7, 0);
           terminar_metodo();
       }
     | TIPO_IDENTIFICADOR '('
       { comenzar_metodo($1); }
-      Parametros ')' Bloque
+      Parametros ')' ThrowsOpc Bloque
       {
           $$ = crear_metodo(modificadoresActuales, tipoDeclaracion,
-                            $1, $4, $6, 0);
+                            $1, $4, $7, 0);
           terminar_metodo();
       }
     | '('
       { comenzar_metodo(tipoDeclaracion); }
-      Parametros ')' Bloque
+      Parametros ')' ThrowsOpc Bloque
       {
           if (strcmp(tipoDeclaracion, nombreClase) != 0)
               error_semantico(formatear("El constructor '%s' no coincide con la clase '%s'.",
                                         tipoDeclaracion, nombreClase));
           $$ = crear_metodo(modificadoresActuales, tipoDeclaracion,
-                            tipoDeclaracion, $3, $5, 1);
+                            tipoDeclaracion, $3, $6, 1);
           terminar_metodo();
       }
     ;
@@ -315,7 +363,8 @@ Sentencias
 Sentencia
     : Bloque                  { $$ = $1; }
     | Declaracion ';'         { $$ = $1; }
-    | Expresion ';'           { $$ = $1.codigo; }
+    | Expresion ';'           { $$ = $1.sentencia ? $1.sentencia : $1.codigo; }
+    | PR_THROW Expresion ';'  { $$ = formatear("raise %s", $2.codigo); }
     | ';'                     { $$ = strdup("pass"); }
     | PR_RETURN ';'           { $$ = strdup("return"); }
     | PR_RETURN Expresion ';' { $$ = formatear("return %s", $2.codigo); }
@@ -353,27 +402,67 @@ Sentencia
       { $$ = crear_bucle($3.codigo, $5, $7, $9); }
     | PR_FOR '(' ';' CondicionOpc ';' ActualizacionFor ')' Sentencia
       { $$ = crear_bucle("", $4, $6, $8); }
-    | PR_TRY Bloque PR_CATCH '(' Tipo IDENTIFICADOR ')' Bloque
-      {
-          registrar_simbolo($6, $5, "<excepción>");
-          $$ = formatear("try:\n%s\nexcept Exception as %s:\n%s",
-                         indentar($2), identificador_python($6), indentar($8));
-      }
-    | PR_TRY Bloque PR_CATCH '(' Tipo IDENTIFICADOR ')' Bloque
-      PR_FINALLY Bloque
-      {
-          registrar_simbolo($6, $5, "<excepción>");
-          $$ = formatear("try:\n%s\nexcept Exception as %s:\n%s\nfinally:\n%s",
-                         indentar($2), identificador_python($6),
-                         indentar($8), indentar($10));
-      }
+    | PR_TRY Bloque Capturas
+      { $$ = formatear("try:\n%s%s", indentar($2), $3); }
+    | PR_TRY Bloque Capturas PR_FINALLY Bloque
+      { $$ = formatear("try:\n%s%s\nfinally:\n%s", indentar($2), $3, indentar($5)); }
     | PR_TRY Bloque PR_FINALLY Bloque
       { $$ = formatear("try:\n%s\nfinally:\n%s", indentar($2), indentar($4)); }
+    | PR_TRY '(' Recursos ')' Bloque
+      { $$ = formatear("with %s:\n%s", $3, indentar($5)); }
+    | PR_TRY '(' Recursos ')' Bloque Capturas
+      { $$ = formatear("try:\n%s%s",
+                       indentar(formatear("with %s:\n%s", $3, indentar($5))), $6); }
+    | PR_TRY '(' Recursos ')' Bloque Capturas PR_FINALLY Bloque
+      { $$ = formatear("try:\n%s%s\nfinally:\n%s",
+                       indentar(formatear("with %s:\n%s", $3, indentar($5))), $6,
+                       indentar($8)); }
+    | PR_TRY '(' Recursos ')' Bloque PR_FINALLY Bloque
+      { $$ = formatear("try:\n%s\nfinally:\n%s",
+                       indentar(formatear("with %s:\n%s", $3, indentar($5))),
+                       indentar($7)); }
     | PR_SWITCH '(' Expresion ')' '{'
       { snprintf(selectorSwitch, sizeof(selectorSwitch), "%s", $3.codigo); cantidadCasosSwitch = 0; }
       CasosSwitch '}'
       { $$ = $7; }
     | error ';'               { yyerrok; $$ = strdup("pass"); }
+    ;
+
+Capturas
+    : Captura                 { $$ = $1; }
+    | Capturas Captura        { $$ = unir($1, $2); }
+    ;
+
+Captura
+    : PR_CATCH '(' TiposExc IDENTIFICADOR ')' Bloque
+      {
+          registrar_local($4, "Exception", "<excepción>");
+          $$ = formatear(strchr($3, ',') ? "\nexcept (%s) as %s:\n%s" : "\nexcept %s as %s:\n%s",
+                         $3, identificador_python($4), indentar($6));
+      }
+    ;
+
+TiposExc
+    : NombreTipo              { $$ = strdup(excepcion_python($1)); }
+    | TiposExc '|' NombreTipo { $$ = formatear("%s, %s", $1, excepcion_python($3)); }
+    ;
+
+Recursos
+    : ListaRecursos           { $$ = $1; }
+    | ListaRecursos ';'       { $$ = $1; }
+    ;
+
+ListaRecursos
+    : Recurso                 { $$ = $1; }
+    | ListaRecursos ';' Recurso { $$ = formatear("%s, %s", $1, $3); }
+    ;
+
+Recurso
+    : Tipo IDENTIFICADOR '=' Expresion
+      {
+          registrar_local($2, $1, $4.valor);
+          $$ = formatear("%s as %s", $4.codigo, identificador_python($2));
+      }
     ;
 
 Declaracion
@@ -400,7 +489,7 @@ CondicionOpc
 
 ActualizacionFor
     : %empty                  { $$ = strdup(""); }
-    | Expresion               { $$ = $1.codigo; }
+    | Expresion               { $$ = $1.sentencia ? $1.sentencia : $1.codigo; }
     ;
 
 CasosSwitch
@@ -426,16 +515,8 @@ CasoSwitch
 
 Expresion
     : Postfijo %prec EXPRESION_BASE { $$ = $1; }
-    | INCREMENTO Primario
-      {
-          actualizar_valor($2.codigo, "<incrementado>");
-          $$ = valor(formatear("(%s := %s + 1)", $2.codigo, $2.codigo), $2.tipo, "");
-      }
-    | DECREMENTO Primario
-      {
-          actualizar_valor($2.codigo, "<decrementado>");
-          $$ = valor(formatear("(%s := %s - 1)", $2.codigo, $2.codigo), $2.tipo, "");
-      }
+    | INCREMENTO Postfijo %prec UPLUS { $$ = incremento($2, "+", 1); }
+    | DECREMENTO Postfijo %prec UPLUS { $$ = incremento($2, "-", 1); }
     | Expresion '+' Expresion { $$ = operacion("+", $1, $3); }
     | Expresion '-' Expresion { $$ = operacion("-", $1, $3); }
     | Expresion '*' Expresion { $$ = operacion("*", $1, $3); }
@@ -487,13 +568,20 @@ Primario
     | PR_FALSE                { $$ = valor("False", "boolean", "false"); }
     | PR_NULL                 { $$ = valor("None", "null", "None"); }
     | PR_THIS                 { $$ = valor("self", nombreClase, ""); }
-    | '(' Expresion ')'       { $$ = $2; }
+    | PR_SUPER                { $$ = valor("super()", "super", ""); }
+    | TIPO_IDENTIFICADOR '.' IDENTIFICADOR
+      { $$ = valor(formatear("%s.%s", identificador_python($1), identificador_python($3)),
+                   "desconocido", ""); }
+    | '(' Expresion ')'       { $$ = agrupar($2); }
     | '(' Tipo ')' Expresion %prec UPLUS
       {
           const char *tipo = strcmp($2, "float") == 0 || strcmp($2, "double") == 0
               ? "float" : (strcmp($2, "int") == 0 || strcmp($2, "long") == 0
                   ? "int" : tipo_python($2));
-          $$ = valor(formatear("%s(%s)", tipo, $4.codigo), $2, "");
+          if (strcmp(tipo, $2) == 0 && strcmp(tipo, "int") != 0 && strcmp(tipo, "float") != 0)
+              $$ = valor($4.codigo, $2, "");  /* casting a una clase: no existe en Python */
+          else
+              $$ = valor(formatear("%s(%s)", tipo, $4.codigo), $2, "");
       }
     | PR_NEW Tipo '(' ArgumentosOpc ')'
       {
@@ -503,7 +591,7 @@ Primario
               $$ = valor(formatear("%s(%s)", tipo_python($2), $4), $2, "");
       }
     | PR_NEW TipoBase TamanosArray
-      { $$ = valor($3, formatear("%s[]", $2), ""); }
+      { $$ = valor(inicializar_arreglo($2, $3), formatear("%s[]", $2), ""); }
     ;
 
 TamanosArray
@@ -520,6 +608,9 @@ Postfijo
           if (strcmp($3, "length") == 0)
               $$ = valor(formatear("len(%s)", $1.codigo), "int", "");
           else if (strcmp($1.tipo, "Scanner") == 0 &&
+                   strcmp($3, "nextLine") == 0)
+              $$ = valor("Scanner.nextLine", "llamada", "");
+          else if (strcmp($1.tipo, "Scanner") == 0 &&
                    (strcmp($3, "nextInt") == 0 || strcmp($3, "nextLong") == 0 ||
                     strcmp($3, "nextFloat") == 0 || strcmp($3, "nextDouble") == 0))
               $$ = valor(formatear("Scanner.%s", $3), "llamada", "");
@@ -531,20 +622,8 @@ Postfijo
       { $$ = valor(formatear("%s[%s]", $1.codigo, $3.codigo), "desconocido", ""); }
     | Postfijo '(' ArgumentosOpc ')'
       { $$ = llamada($1, $3); }
-    | Postfijo INCREMENTO
-      {
-          if (strcmp($1.tipo, "int") == 0 || strcmp($1.tipo, "long") == 0)
-              actualizar_valor($1.codigo, "<incrementado>");
-          $$ = valor(formatear("((%s := %s + 1) - 1)", $1.codigo, $1.codigo),
-                     $1.tipo, "");
-      }
-    | Postfijo DECREMENTO
-      {
-          if (strcmp($1.tipo, "int") == 0 || strcmp($1.tipo, "long") == 0)
-              actualizar_valor($1.codigo, "<decrementado>");
-          $$ = valor(formatear("((%s := %s - 1) + 1)", $1.codigo, $1.codigo),
-                     $1.tipo, "");
-      }
+    | Postfijo INCREMENTO     { $$ = incremento($1, "+", 0); }
+    | Postfijo DECREMENTO     { $$ = incremento($1, "-", 0); }
     ;
 
 ArgumentosOpc
@@ -653,6 +732,8 @@ static ValorExpr valor(const char *codigo, const char *tipo, const char *dato) {
     salida.codigo = strdup(codigo ? codigo : "");
     salida.tipo = strdup(tipo ? tipo : "desconocido");
     salida.valor = strdup(dato ? dato : "");
+    salida.sentencia = NULL;
+    salida.esAsignacion = 0;
     return salida;
 }
 
@@ -774,6 +855,46 @@ static ValorExpr operacion(const char *op, ValorExpr izquierda, ValorExpr derech
     return valor(codigo, tipo, codigo);
 }
 
+static int es_nombre_simple(const char *codigo) {
+    if (codigo == NULL || *codigo == '\0') return 0;
+    for (const unsigned char *c = (const unsigned char *)codigo; *c; ++c)
+        if (!isalnum(*c) && *c != '_' && *c < 0x80) return 0;
+    return 1;
+}
+
+/* Como en Java, los arreglos numéricos nacen en cero y los booleanos en false. */
+static char *inicializar_arreglo(const char *tipo, char *codigo) {
+    const char *python = tipo_python(tipo);
+    const char *inicial = strcmp(python, "int") == 0 ? "0"
+        : strcmp(python, "float") == 0 ? "0.0"
+        : strcmp(python, "bool") == 0 ? "False" : NULL;
+    char *hueco = strstr(codigo, "[None]");
+    if (inicial == NULL || hueco == NULL) return codigo;
+    return formatear("%.*s[%s]%s", (int)(hueco - codigo), codigo, inicial, hueco + 6);
+}
+
+static ValorExpr agrupar(ValorExpr interior) {
+    if (interior.esAsignacion)       /* (linea = br.readLine()) != null */
+        return valor(interior.valor, interior.tipo, "");
+    return valor(formatear("(%s)", interior.codigo), interior.tipo, interior.valor);
+}
+
+/* x++ como sentencia es "x += 1"; solo dentro de otra expresión hace falta :=,
+   que Python admite únicamente con nombres simples. */
+static ValorExpr incremento(ValorExpr objetivo, const char *signo, int prefijo) {
+    const char *contrario = strcmp(signo, "+") == 0 ? "-" : "+";
+    char *codigo;
+    if (strcmp(objetivo.tipo, "int") == 0 || strcmp(objetivo.tipo, "long") == 0 || prefijo)
+        actualizar_valor(objetivo.codigo, strcmp(signo, "+") == 0 ? "<incrementado>" : "<decrementado>");
+    if (prefijo)
+        codigo = formatear("(%s := %s %s 1)", objetivo.codigo, objetivo.codigo, signo);
+    else
+        codigo = formatear("((%s := %s %s 1) %s 1)", objetivo.codigo, objetivo.codigo, signo, contrario);
+    ValorExpr salida = valor(codigo, objetivo.tipo, "");
+    salida.sentencia = formatear("%s %s= 1", objetivo.codigo, signo);
+    return salida;
+}
+
 static ValorExpr asignacion(ValorExpr izquierda, const char *op, ValorExpr derecha) {
     const char *tipoIzquierdo = buscar_tipo(izquierda.codigo);
     const char *opPython = op;
@@ -786,8 +907,14 @@ static ValorExpr asignacion(ValorExpr izquierda, const char *op, ValorExpr derec
     if (strcmp(op, "/=") == 0 &&
         (strcmp(tipoIzquierdo, "int") == 0 || strcmp(tipoIzquierdo, "long") == 0))
         opPython = "//=";
-    return valor(formatear("%s %s %s", izquierda.codigo, opPython, derecha.codigo),
-                 tipoIzquierdo, derecha.valor);
+    ValorExpr salida = valor(formatear("%s %s %s", izquierda.codigo, opPython, derecha.codigo),
+                             tipoIzquierdo, derecha.valor);
+    if (strcmp(op, "=") == 0 && es_nombre_simple(izquierda.codigo)) {
+        salida.esAsignacion = 1;
+        salida.sentencia = salida.codigo;
+        salida.valor = strdup(formatear("(%s := %s)", izquierda.codigo, derecha.codigo));
+    }
+    return salida;
 }
 
 static ValorExpr llamada(ValorExpr objetivo, const char *argumentos) {
@@ -799,6 +926,20 @@ static ValorExpr llamada(ValorExpr objetivo, const char *argumentos) {
         strcmp(nombre, "System.err.print") == 0 ||
         strcmp(nombre, "System.err.printf") == 0) {
         return valor(formatear("print(%s)", argumentos), "void", "");
+    }
+    if (strcmp(nombre, "super()") == 0)
+        return valor(formatear("super().__init__(%s)", argumentos), "void", "");
+    if (strncmp(nombre, "len(", 4) == 0 && *argumentos == '\0' &&
+        nombre[strlen(nombre) - 1] == ')')
+        return valor(nombre, "int", "");   /* s.length() */
+    if (strcmp(nombre, "String.valueOf") == 0)
+        return valor(formatear("str(%s)", argumentos), "String", "");
+    {
+        size_t total = strlen(nombre);
+        if (total > 11 && strcmp(nombre + total - 11, ".getMessage") == 0 && *argumentos == '\0')
+            return valor(formatear("str(%.*s)", (int)(total - 11), nombre), "String", "");
+        if (total > 16 && strcmp(nombre + total - 16, ".printStackTrace") == 0 && *argumentos == '\0')
+            return valor(formatear("printStackTrace(%.*s)", (int)(total - 16), nombre), "void", "");
     }
     if (strstr(nombre, ".equals") != NULL) {
         char receptor[512];
@@ -812,6 +953,8 @@ static ValorExpr llamada(ValorExpr objetivo, const char *argumentos) {
         strcmp(nombre, "Scanner.nextLong") == 0) {
         return valor("int(sys.stdin.readline())", "int", "");
     }
+    if (strcmp(nombre, "Scanner.nextLine") == 0)
+        return valor("sys.stdin.readline().rstrip('\\n')", "String", "");
     if (strcmp(nombre, "Scanner.nextFloat") == 0 ||
         strcmp(nombre, "Scanner.nextDouble") == 0) {
         return valor("float(sys.stdin.readline())", "float", "");
@@ -825,8 +968,11 @@ static char *crear_metodo(const char *modificadores, const char *tipo,
     const char *nombrePython = constructor ? "__init__" : identificador_python(nombre);
     (void)tipo;
     int esEstatico = strstr(modificadores, "static") != NULL;
-    if (!constructor && esEstatico && strcmp(nombre, "main") == 0)
+    if (!constructor && esEstatico && strcmp(nombre, "main") == 0) {
         tieneMainEstatico = 1;
+        if (clasePrincipal[0] == '\0')
+            snprintf(clasePrincipal, sizeof(clasePrincipal), "%s", identificador_python(nombreClase));
+    }
     char *args = strdup(parametros ? parametros : "");
     if (!esEstatico) {
         args = *args ? formatear("self, %s", args) : strdup("self");
@@ -850,7 +996,59 @@ static void comenzar_metodo(const char *nombre) {
 }
 
 static void terminar_metodo(void) {
-    snprintf(ambitoActual, sizeof(ambitoActual), "<campos>");
+    snprintf(ambitoActual, sizeof(ambitoActual), "%s", ambitoCampos);
+}
+
+static void comenzar_clase(const char *nombre) {
+    snprintf(nombreClase, sizeof(nombreClase), "%s", nombre);
+    /* los campos de cada clase de un mismo archivo tienen su propio ámbito */
+    if (cantidadClases++ > 0)
+        snprintf(ambitoCampos, sizeof(ambitoCampos), "<campos:%s>", nombre);
+    snprintf(ambitoActual, sizeof(ambitoActual), "%s", ambitoCampos);
+}
+
+static const char *excepcion_python(const char *tipo) {
+    static const char *equivalencias[][2] = {
+        {"RuntimeException", "RuntimeError"}, {"ArithmeticException", "ArithmeticError"},
+        {"NullPointerException", "AttributeError"},
+        {"ArrayIndexOutOfBoundsException", "IndexError"},
+        {"IndexOutOfBoundsException", "IndexError"},
+        {"StringIndexOutOfBoundsException", "IndexError"},
+        {"NumberFormatException", "ValueError"},
+        {"IllegalArgumentException", "ValueError"},
+        {"IllegalStateException", "RuntimeError"},
+        {"ClassCastException", "TypeError"},
+        {"UnsupportedOperationException", "NotImplementedError"},
+        {"IOException", "OSError"}, {NULL, NULL}
+    };
+    for (int i = 0; equivalencias[i][0] != NULL; ++i)
+        if (strcmp(tipo, equivalencias[i][0]) == 0) return equivalencias[i][1];
+    return identificador_python(tipo);
+}
+
+static char *crear_clase(const char *nombre, const char *base, const char *cuerpo) {
+    char *herencia = base && *base ? formatear("(%s)", excepcion_python(base)) : strdup("");
+    return formatear("class %s%s:\n%s\n", identificador_python(nombre), herencia,
+                     indentar(cuerpo));
+}
+
+/* El arranque va una sola vez y solo si alguna clase tiene static void main. */
+static char *crear_programa(const char *clases) {
+    if (!tieneMainEstatico) return strdup(clases);
+    return formatear("import sys\n\n%s\n"
+                     "if __name__ == \"__main__\":\n"
+                     "    %s.main(sys.argv[1:] if hasattr(sys, \"argv\") else [])\n",
+                     clases, clasePrincipal);
+}
+
+/* Parámetros de catch y recursos de try: en Java cada bloque tiene los suyos,
+   así que repetir el nombre dentro del método no es un error. */
+static void registrar_local(const char *nombre, const char *tipo, const char *dato) {
+    for (int i = cantidadSimbolos - 1; i >= 0; --i)
+        if (strcmp(simbolos[i].nombre, nombre) == 0 &&
+            strcmp(simbolos[i].ambito, ambitoActual) == 0)
+            return;
+    registrar_simbolo(nombre, tipo, dato);
 }
 
 static void guardar_tabla(void) {

@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import QPlainTextEdit, QTextEdit, QToolTip, QWidget
 from PyQt6.QtGui import (
     QPainter, QColor, QFont, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QPen
 )
-from PyQt6.QtCore import Qt, QEvent, QRect, QRectF, QSize, QRegularExpression
+from PyQt6.QtCore import Qt, QEvent, QRect, QRectF, QSize, QRegularExpression, pyqtSignal, pyqtSignal, pyqtSignal
 
 from ui.results_window import ERROR_COLOR
 from ui.settings import is_dark, tint, scrollbar_qss
@@ -46,6 +46,15 @@ LIGHT_SYNTAX = {
 # Fuente del editor: la de VS Code en cada sistema, con respaldos.
 EDITOR_FONTS = ["Consolas", "Droid Sans Mono", "DejaVu Sans Mono", "Noto Sans Mono", "monospace"]
 EDITOR_FONT_PX = 14
+EDITOR_FONT_PX_MIN = 8
+EDITOR_FONT_PX_MAX = 40
+_MUESCA = 120          # angleDelta de un paso de la ruedita
+EDITOR_FONT_PX_MIN = 8
+EDITOR_FONT_PX_MAX = 40
+_MUESCA = 120          # angleDelta de un paso de la ruedita
+EDITOR_FONT_PX_MIN = 8
+EDITOR_FONT_PX_MAX = 40
+_MUESCA = 120          # angleDelta de un paso de la ruedita
 
 INDENT = "    "
 INDENT_COLS = len(INDENT)
@@ -180,6 +189,8 @@ class LineNumberArea(QWidget):
 
 
 class CodeEditor(QPlainTextEdit):
+    zoomSolicitado = pyqtSignal(int)      # pasos de Ctrl + ruedita (+ acerca)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.line_number_area = LineNumberArea(self)
@@ -194,6 +205,7 @@ class CodeEditor(QPlainTextEdit):
         font.setStyleHint(QFont.StyleHint.Monospace)
         self.setFont(font)
         self.setTabStopDistance(4 * self.fontMetrics().horizontalAdvance(" "))
+        self._giro_zoom = 0
         self.setCursorWidth(2)
         self.setFrameShape(QPlainTextEdit.Shape.NoFrame)
 
@@ -209,6 +221,36 @@ class CodeEditor(QPlainTextEdit):
 
         self._marcas: List[Tuple[QTextCursor, str]] = []  # (texto marcado, mensaje)
         self.document().contentsChange.connect(self._quitar_marcas_editadas)
+
+    # ---------------------------------------------------------------- zoom
+    def set_font_px(self, px: int) -> None:
+        """Cambia el tamaño de letra (el zoomIn de Qt no sirve con tamaños en
+        píxeles) y recalcula tabuladores y margen de números de línea."""
+        px = max(EDITOR_FONT_PX_MIN, min(EDITOR_FONT_PX_MAX, px))
+        font = self.font()
+        font.setPixelSize(px)
+        self.setFont(font)
+        self.line_number_area.setFont(font)
+        self.setTabStopDistance(4 * self.fontMetrics().horizontalAdvance(" "))
+        self.update_line_number_area_width(0)
+        cr = self.contentsRect()
+        self.line_number_area.setGeometry(
+            QRect(cr.left(), cr.top(), self.line_number_area_width(), cr.height()))
+        self.viewport().update()
+        self.line_number_area.update()
+
+    def wheelEvent(self, event):
+        if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self._giro_zoom = 0
+            super().wheelEvent(event)
+            return
+        # el touchpad manda muchos giros diminutos: se juntan hasta una muesca
+        self._giro_zoom += event.angleDelta().y()
+        pasos = int(self._giro_zoom / _MUESCA)
+        if pasos:
+            self._giro_zoom -= pasos * _MUESCA
+            self.zoomSolicitado.emit(pasos)
+        event.accept()
 
     # ------------------------------------------------------- errores en rojo
     def set_diagnostics(self, diagnosticos: Iterable[Diagnostico]) -> None:
