@@ -1,11 +1,13 @@
 from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel
 from PyQt6.QtCore import Qt
 
+from ui import escala
+
 class credits_window(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Credits")
-        self.setFixedSize(400, 300)
+        escala.seguir(self, lambda: self.setFixedSize(escala.px(400), escala.px(300)))
 
         # Create a layout for the credits window
         layout = QVBoxLayout()

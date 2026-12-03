@@ -306,8 +306,12 @@ def analizar(
 def analizar_semantico_bison(
     codigo: str,
     ejecutable: str = None,
+    tipos: Tuple[str, ...] = (),
 ) -> ResultadoSemanticoBison:
-    """Analiza Java con Bison, traduce a Python y devuelve las tablas generadas."""
+    """Analiza Java con Bison, traduce a Python y devuelve las tablas generadas.
+
+    ``tipos`` son las clases de otros archivos del proyecto: el léxico las
+    necesita para reconocerlas como tipos."""
     if ejecutable:
         if not os.path.isfile(ejecutable):
             raise ErrorFlexBison(f"No se encontró el analizador compilado: {ejecutable}")
@@ -318,6 +322,9 @@ def analizar_semantico_bison(
         fuente = os.path.join(carpeta, "entrada.java")
         with open(fuente, "w", encoding="utf-8") as archivo:
             archivo.write(codigo)
+        if tipos:
+            with open(os.path.join(carpeta, "tipos.txt"), "w", encoding="utf-8") as archivo:
+                archivo.write("\n".join(tipos) + "\n")
 
         proceso = _ejecutar([ejecutable or EJECUTABLE_SEMANTICO, fuente], carpeta)
         if proceso.returncode not in (0, 1):

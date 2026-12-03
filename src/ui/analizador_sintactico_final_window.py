@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import QAbstractItemView, QHeaderView
 
 from anaLEX.modelo.error_lexico import ErrorLexico
 from anaLEX.modelo.token import Token
+from ui import escala
 from ui.results_window import ResultsWindow, TablePage
 from ui.tabla_analisis_window import _texto_accion, _texto_ir_a
 
@@ -25,7 +26,7 @@ def _configurar_tabla(tabla, anchos=None, *, extender_ultima=False):
     tabla.horizontalHeader().setStretchLastSection(extender_ultima)
     if anchos:
         for columna, ancho in enumerate(anchos):
-            tabla.horizontalHeader().resizeSection(columna, ancho)
+            tabla.horizontalHeader().resizeSection(columna, escala.px(ancho))
 
 
 class AnalizadorSintacticoFinalWindow(ResultsWindow):

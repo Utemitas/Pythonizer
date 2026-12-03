@@ -28,14 +28,24 @@ int numColumna = 1;
 int colInicio = 1;
 int totalErroresLexicos = 0;
 #ifdef ANALIZADOR_SEMANTICO
-static char nombresTipos[128][256];
+#define MAX_TIPOS 512
+static char nombresTipos[MAX_TIPOS][256];
 static int cantidadTipos = 0;
 static int esperaNombreClase = 0;
 
 static int esTipoSemantico(const char *nombre) {
     static const char *tiposJava[] = {
         "String", "Scanner", "Object", "Exception", "RuntimeException",
-        "ArithmeticException", NULL
+        "ArithmeticException", "NullPointerException", "NumberFormatException",
+        "IllegalArgumentException", "IllegalStateException",
+        "ArrayIndexOutOfBoundsException", "IndexOutOfBoundsException",
+        "StringIndexOutOfBoundsException", "ClassCastException",
+        "UnsupportedOperationException",
+        "IOException", "FileNotFoundException", "EOFException", "ClassNotFoundException",
+        "Integer", "Long", "Float", "Double", "Boolean",
+        "File", "FileReader", "FileWriter", "BufferedReader", "BufferedWriter",
+        "PrintWriter", "FileInputStream", "FileOutputStream",
+        "ObjectInputStream", "ObjectOutputStream", "LectorArchivo", NULL
     };
     for (int i = 0; tiposJava[i] != NULL; ++i)
         if (strcmp(nombre, tiposJava[i]) == 0) return 1;
@@ -45,11 +55,21 @@ static int esTipoSemantico(const char *nombre) {
 }
 
 static void registrarTipoSemantico(const char *nombre) {
-    if (cantidadTipos < 128) {
+    if (cantidadTipos < MAX_TIPOS) {
         snprintf(nombresTipos[cantidadTipos], sizeof(nombresTipos[cantidadTipos]),
                  "%s", nombre);
         cantidadTipos++;
     }
+}
+
+/* Clases declaradas en otros archivos del proyecto: una por línea en tipos.txt
+   (lo escribe la aplicación en la carpeta temporal del análisis). */
+static void cargarTiposExternos(void) {
+    FILE *archivo = fopen("tipos.txt", "r");
+    if (archivo == NULL) return;
+    char nombre[256];
+    while (fscanf(archivo, "%255s", nombre) == 1) registrarTipoSemantico(nombre);
+    fclose(archivo);
 }
 #endif
 
@@ -353,6 +373,7 @@ int iniciarLexer(const char *archivo) {
 #ifdef ANALIZADOR_SEMANTICO
     cantidadTipos = 0;
     esperaNombreClase = 0;
+    cargarTiposExternos();
 #endif
 
     if (yyin == NULL || tiraTokens == NULL || errores == NULL || tablaSimbolos == NULL)

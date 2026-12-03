@@ -16,6 +16,7 @@ Uso:
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QAbstractItemView, QHeaderView
 
+from ui import escala
 from ui.results_window import ResultsWindow, TablePage
 from ui.tabla_analisis_window import _texto_accion, _texto_ir_a
 
@@ -94,15 +95,15 @@ class AnalisisSintacticoWindow(ResultsWindow):
             QHeaderView.ResizeMode.Interactive
         )
         table.horizontalHeader().setStretchLastSection(False)
-        table.horizontalHeader().resizeSection(0, 68)
+        table.horizontalHeader().resizeSection(0, escala.px(68))
         for column, simbolo in enumerate(terminales, start=1):
             table.horizontalHeader().resizeSection(
-                column, max(72, min(120, len(simbolo) * 9 + 20))
+                column, escala.px(max(72, min(120, len(simbolo) * 9 + 20)))
             )
         offset = 1 + len(terminales)
         for column, simbolo in enumerate(no_terminales, start=offset):
             table.horizontalHeader().resizeSection(
-                column, max(90, min(170, len(simbolo) * 8 + 24))
+                column, escala.px(max(90, min(170, len(simbolo) * 8 + 24)))
             )
         if tabla is not None:
             page.fill(

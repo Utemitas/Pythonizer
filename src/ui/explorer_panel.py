@@ -8,7 +8,9 @@ from PyQt6.QtGui import (
     QIcon, QFileSystemModel, QPixmap, QPainter, QPainterPath, QColor, QPen, QPolygonF
 )
 
+from ui import escala
 from ui.settings import DEFAULT_COLORS, rgba, mix, tint
+from ui.logo import python_logo_path, LOGO_SIZE
 from ui.palette_panel import NamePrompt
 
 # colores del "Material Icon Theme" de VS Code
@@ -16,6 +18,7 @@ MATERIAL_FOLDER = "#90a4ae"
 MATERIAL_FOLDER_FRONT = "#b0bec5"
 MATERIAL_JAVA = "#f44336"
 MATERIAL_DOCUMENT = "#42a5f5"
+MATERIAL_PYTHON = "#3c78aa"
 
 
 def _es_claro(color_hex: str) -> bool:
@@ -54,6 +57,17 @@ def _icono_java() -> QIcon:
         humo = QPainterPath(QPointF(x, 24))
         humo.cubicTo(x - 6, 18, x + 6, 13, x, 5)
         p.drawPath(humo)
+    p.end()
+    return QIcon(pix)
+
+
+def _icono_python() -> QIcon:
+    """El logo de Python, como el icono de .py del Material Icon Theme."""
+    pix, p = _lienzo()
+    p.scale(pix.width() / LOGO_SIZE, pix.height() / LOGO_SIZE)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(MATERIAL_PYTHON))
+    p.drawPath(python_logo_path())
     p.end()
     return QIcon(pix)
 
@@ -124,6 +138,8 @@ def _icono_carpeta(abierta: bool) -> QIcon:
 
 def icono_para_archivo(path: str) -> QIcon:
     """Icono de archivo según la extensión (lo usan el explorer y las pestañas)."""
+    if path.lower().endswith(".py"):
+        return _icono_python()
     return _icono_java() if path.lower().endswith(".java") else _icono_texto()
 
 
@@ -190,12 +206,14 @@ class IconosDelExplorador(QFileIconProvider):
         self.carpeta_abierta = _icono_carpeta(abierta=True)
         self._java = _icono_java()
         self._texto = _icono_texto()
+        self._python = _icono_python()
 
     def icon(self, arg):
         if isinstance(arg, QFileInfo):
             if arg.isDir():
                 return self.carpeta
-            return self._java if arg.suffix().lower() == "java" else self._texto
+            return {"java": self._java, "py": self._python}.get(
+                arg.suffix().lower(), self._texto)
         if arg == QFileIconProvider.IconType.Folder:
             return self.carpeta
         return self._texto
@@ -256,10 +274,10 @@ class ExplorerTree(QTreeView):
         # sin llamar a super(): el fondo ya lo pinta drawRow y aquí solo va el chevron
         if not self.model().hasChildren(index):
             return
-        size = 4.0
+        size = 4.0 * escala.factor()
         cx = rect.right() - self.indentation() / 2 + 1
         cy = rect.center().y() + 0.5
-        pen = QPen(self._chevron, 1.3)
+        pen = QPen(self._chevron, 1.3 * escala.factor())
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.save()
@@ -274,16 +292,21 @@ class ExplorerTree(QTreeView):
 
 
 class JavaFileSystemModel(QFileSystemModel):
-    # Modelo con carpetas, fuentes Java/Flex/Bison y archivos de texto.
+    # Modelo con carpetas, fuentes Java/Flex/Bison/Python y archivos de texto.
     def __init__(self, parent=None):
         super().__init__(parent)
         self._abiertas: set[str] = set()  # carpetas expandidas (icono de carpeta abierta)
-        self.setNameFilters(["*.java", "*.txt", "*.l", "*.y"])
+        self.mostrar_python(False)
         self.setNameFilterDisables(False)  # oculta en vez de solo deshabilitar
         self.setFilter(
             QDir.Filter.AllDirs | QDir.Filter.Files
             | QDir.Filter.NoDotAndDotDot
         )
+
+    def mostrar_python(self, visible: bool) -> None:
+        """Los .py solo se listan en el transpilador: las carpetas de las fases
+        incluyen código de la propia aplicación."""
+        self.setNameFilters(["*.java", "*.txt", "*.l", "*.y"] + (["*.py"] if visible else []))
 
     def set_expanded(self, index, abierta: bool):
         path = self.filePath(index)
@@ -316,9 +339,7 @@ class ExplorerPanel(QWidget):
         # --- título "EXPLORER" (como la cabecera de la barra lateral de VS Code) ---
         header = QWidget()
         header.setObjectName("explorerHeader")
-        header.setFixedHeight(35)
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(20, 0, 8, 0)
 
         title = QLabel("EXPLORER")
         header_layout.addWidget(title)
@@ -328,10 +349,7 @@ class ExplorerPanel(QWidget):
         # --- sección con el nombre de la carpeta + botones de acción ---
         toolbar = QWidget()
         toolbar.setObjectName("explorerSection")
-        toolbar.setFixedHeight(24)
         toolbar_layout = QHBoxLayout(toolbar)
-        toolbar_layout.setContentsMargins(20, 0, 8, 0)
-        toolbar_layout.setSpacing(2)
 
         self.section_label = QLabel("NO FOLDER OPENED")
         self.section_label.setObjectName("sectionLabel")
@@ -353,8 +371,6 @@ class ExplorerPanel(QWidget):
         self.tree = ExplorerTree()
         self.tree.setModel(self.model)
         self.tree.setHeaderHidden(True)
-        self.tree.setIndentation(16)
-        self.tree.setIconSize(QSize(16, 16))
         self.model.setIconProvider(IconosDelExplorador())
         self.tree.expanded.connect(lambda idx: self.model.set_expanded(idx, True))
         self.tree.collapsed.connect(lambda idx: self.model.set_expanded(idx, False))
@@ -366,16 +382,25 @@ class ExplorerPanel(QWidget):
         # trigger por defecto (DoubleClicked), Qt entra en modo "renombrar"
         # al hacer doble clic y el archivo nunca llega a abrirse.
         self.tree.setEditTriggers(QTreeView.EditTrigger.EditKeyPressed)
-        # Usamos "activated" en vez de (o además de) "doubleClicked":
-        # activated cubre doble clic, Enter, y también un clic si el
-        # entorno de escritorio del usuario tiene activada la opción de
-        # "abrir con un solo clic" (común en algunas configuraciones de
-        # GNOME/KDE). Es la forma robusta multiplataforma de manejar esto.
+        # un solo clic abre el archivo (clicked); activated cubre la tecla Enter.
+        # Si llegan los dos, el segundo solo enfoca la pestaña ya abierta.
+        self.tree.clicked.connect(self._on_activate)
         self.tree.activated.connect(self._on_activate)
-        self.tree.doubleClicked.connect(self._on_activate)
-        layout.addWidget(self.tree)
+        layout.addWidget(self.tree, 3)
+        self._layout = layout
 
         self.apply_colors(DEFAULT_COLORS)
+
+        def medidas():
+            header.setFixedHeight(escala.px(35))
+            header_layout.setContentsMargins(escala.px(20), 0, escala.px(8), 0)
+            toolbar.setFixedHeight(escala.px(24))
+            toolbar_layout.setContentsMargins(escala.px(20), 0, escala.px(8), 0)
+            toolbar_layout.setSpacing(escala.px(2))
+            self.tree.setIndentation(escala.px(16))
+            self.tree.setIconSize(QSize(escala.px(16), escala.px(16)))
+
+        escala.seguir(self, medidas)
 
     # ------------------------------------------------------------------ #
     # helpers
@@ -385,8 +410,11 @@ class ExplorerPanel(QWidget):
         btn.setText(text)
         btn.setToolTip(tooltip)
         btn.setAutoRaise(True)
-        btn.setFixedSize(22, 22)
-        btn.setIconSize(QSize(16, 16))
+        def medidas():
+            btn.setFixedSize(escala.px(22), escala.px(22))
+            btn.setIconSize(QSize(escala.px(16), escala.px(16)))
+
+        escala.seguir(btn, medidas)
         btn.clicked.connect(slot)
         return btn
 
@@ -413,7 +441,7 @@ class ExplorerPanel(QWidget):
             chevron=text_color,
         )
 
-        self.setStyleSheet(f"""
+        escala.estilo(self, f"""
             QWidget {{ background-color: {sidebar_bg}; }}
             QTreeView {{
                 background-color: transparent;
@@ -442,6 +470,10 @@ class ExplorerPanel(QWidget):
                 border: 1px solid #c8c8c8; padding: 2px 4px;
             }}
         """)
+
+    def agregar_seccion(self, seccion: QWidget) -> None:
+        """Pone ``seccion`` debajo del árbol."""
+        self._layout.addWidget(seccion, 2)
 
     def current_root_folder(self) -> str | None:
         """Carpeta raíz actualmente abierta en el explorer (o None)."""
@@ -472,9 +504,9 @@ class ExplorerPanel(QWidget):
 
     def open_file_dialog(self):
         path, _ = QFileDialog.getOpenFileName(self.window(), "Abrir archivo", "",
-            "Archivos soportados (*.java *.txt *.l *.y);;"
+            "Archivos soportados (*.java *.txt *.l *.y *.py);;"
             "Java Files (*.java);;Flex Files (*.l);;Bison Files (*.y);;"
-            "Text Files (*.txt)")
+            "Python Files (*.py);;Text Files (*.txt)")
         if path:
             self.open_folder(os.path.dirname(path))
             self.fileOpened.emit(path)
@@ -484,7 +516,7 @@ class ExplorerPanel(QWidget):
 
     def _on_activate(self, index):
         path = self.model.filePath(index)
-        if os.path.isfile(path) and path.lower().endswith((".java", ".txt", ".l", ".y")):
+        if os.path.isfile(path) and path.lower().endswith((".java", ".txt", ".l", ".y", ".py")):
             self.fileOpened.emit(path)
 
     def _prompt(self) -> NamePrompt:

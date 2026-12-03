@@ -1,3 +1,5 @@
+import json
+
 from PyQt6.QtCore import QSettings
 from PyQt6.QtGui import QColor, QPalette
 
@@ -163,6 +165,38 @@ class AppSettings:
             self._qs.setValue("last_folder", path)
         else:
             self._qs.remove("last_folder")
+
+    # ---------------------------------------------------------------- #
+    # zoom de la interfaz (1.0 = 100 %)
+
+    def get_zoom(self) -> float:
+        try:
+            return float(self._qs.value("zoom", 1.0))
+        except (TypeError, ValueError):
+            return 1.0
+
+    def set_zoom(self, factor: float):
+        self._qs.setValue("zoom", factor)
+
+    # ---------------------------------------------------------------- #
+    # sesión: ventana, pestañas abiertas y última tarea
+
+    def get_carpeta_guardado(self) -> str:
+        """Última carpeta donde se guardó una traducción."""
+        return self._qs.value("transpilador/carpeta", "", type=str)
+
+    def set_carpeta_guardado(self, carpeta: str) -> None:
+        self._qs.setValue("transpilador/carpeta", carpeta)
+
+    def get_session(self) -> dict:
+        try:
+            sesion = json.loads(self._qs.value("session", "") or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return sesion if isinstance(sesion, dict) else {}
+
+    def set_session(self, sesion: dict):
+        self._qs.setValue("session", json.dumps(sesion))
 
     # ---------------------------------------------------------------- #
     # colores del tema

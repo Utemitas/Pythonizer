@@ -24,6 +24,7 @@ from anaSINanaSEM.anaSem import formatear_valor
 from ui.analizador_sintactico_final_window import (
     AnalizadorSintacticoFinalWindow, _configurar_tabla,
 )
+from ui import escala
 from ui.editor_widget import CodeEditor
 from ui.results_window import ResultsWindow, TablePage
 from ui.settings import border_for, rgba, tint
@@ -52,6 +53,7 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         title: str = None,
         solo_final: bool = False,
         mensaje_resultado: str = "",
+        traduccion: str = None,
     ):
         """`textos` y `nombres` tienen las llaves 'gramatica', 'acciones' y
         'programa' (contenido y nombre de archivo de cada uno)."""
@@ -77,6 +79,7 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         if mensaje_resultado:
             texto_banner = f"{texto_banner}\n{mensaje_resultado}"
         banner = self.make_banner(texto_banner, correcto)
+        self._traduccion_final = traduccion    # sustituye a la del analizador
 
         if solo_final:
             paginas = [
@@ -104,7 +107,7 @@ class AnalizadorSemanticoWindow(ResultsWindow):
                     errores_lexicos, errores_sintacticos, errores_semanticos)),
             ]
         self.set_pages(paginas, header=banner)
-        self.setStyleSheet(self.styleSheet() + self._qss_extra())
+        escala.estilo(self, escala.estilo_base(self) + self._qss_extra())
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -177,11 +180,11 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         pagina = QWidget()
         layout = QVBoxLayout(pagina)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        escala.seguir(pagina, lambda l=layout: l.setSpacing(escala.px(8)))
 
         layout.addWidget(self._titulo("Traducción"))
         vista = self._pagina_traduccion(analizador)
-        vista.setMaximumHeight(170)
+        escala.seguir(vista, lambda: vista.setMaximumHeight(escala.px(170)))
         layout.addWidget(vista)
 
         layout.addWidget(self._titulo("Árbol de análisis anotado"))
@@ -198,13 +201,14 @@ class AnalizadorSemanticoWindow(ResultsWindow):
         )
 
     def _pagina_traduccion(self, analizador):
-        return self._pagina_texto(self._texto_traduccion(analizador))
+        return self._pagina_texto(
+            self._traduccion_final or self._texto_traduccion(analizador))
 
     def _pagina_arbol(self, analizador):
         pagina = QWidget()
         layout = QVBoxLayout(pagina)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        escala.seguir(pagina, lambda l=layout: l.setSpacing(escala.px(8)))
         layout.addWidget(self._titulo("Árbol de análisis anotado"))
         layout.addWidget(self._vista_arbol(analizador), 1)
         return pagina

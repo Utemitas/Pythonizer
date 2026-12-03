@@ -15,11 +15,12 @@ from typing import Callable, Dict, Iterable, Optional
 
 from PyQt6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout,
-    QLabel, QMessageBox, QPushButton, QVBoxLayout,
+    QLabel, QMessageBox, QPushButton, QSpacerItem, QVBoxLayout,
 )
 
 from anaFlexBison.ejecutor import ErrorFlexBison
 from anaSINanaSEM.anaSem.archivos_prueba import ArchivosPrueba, clasificar, _orden_natural
+from ui import escala
 from ui.fases import Algoritmo, Entrada, Fase, TESTS_DIR
 from ui.settings import ACCENT, MUTED_TEXT
 
@@ -55,8 +56,7 @@ class EntradasDialog(QDialog):
         self._enlazando = False
 
         self.setWindowTitle(f"{algoritmo.nombre} — entradas")
-        self.setMinimumWidth(560)
-        self.setStyleSheet(f"""
+        escala.estilo(self, f"""
             QLabel#fase {{ color: {MUTED_TEXT}; font-size: 11px; }}
             QLabel#titulo {{ font-size: 16px; font-weight: 600; }}
             QLabel#descripcion {{ color: {MUTED_TEXT}; }}
@@ -68,7 +68,6 @@ class EntradasDialog(QDialog):
         """)
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(6)
 
         lbl_fase = QLabel(fase.titulo.upper())
         lbl_fase.setObjectName("fase")
@@ -82,11 +81,10 @@ class EntradasDialog(QDialog):
         lbl_desc.setObjectName("descripcion")
         lbl_desc.setWordWrap(True)
         layout.addWidget(lbl_desc)
-        layout.addSpacing(8)
+        separador = QSpacerItem(0, 0)
+        layout.addSpacerItem(separador)
 
         grid = QGridLayout()
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(8)
         grid.setColumnStretch(1, 1)
         for fila, entrada in enumerate(algoritmo.entradas):
             grid.addWidget(QLabel(entrada.etiqueta), fila, 0)
@@ -127,6 +125,16 @@ class EntradasDialog(QDialog):
         botones.accepted.connect(self._aceptar)
         botones.rejected.connect(self.reject)
         layout.addWidget(botones)
+
+        def medidas():
+            self.setMinimumWidth(escala.px(560))
+            layout.setSpacing(escala.px(6))
+            separador.changeSize(0, escala.px(8))
+            grid.setHorizontalSpacing(escala.px(8))
+            grid.setVerticalSpacing(escala.px(8))
+            layout.invalidate()
+
+        escala.seguir(self, medidas)
 
         self._preseleccionar(actual)
 

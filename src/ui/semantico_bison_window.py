@@ -18,6 +18,7 @@ class SemanticoBisonWindow(ResultsWindow):
         ruta_resultado: str = "",
         *,
         colors: Dict = None,
+        mensaje_resultado: str = "",
     ):
         resultado = resultado or ResultadoSemanticoBison()
         super().__init__(
@@ -50,7 +51,9 @@ class SemanticoBisonWindow(ResultsWindow):
             0, QHeaderView.ResizeMode.ResizeToContents
         )
 
-        if ruta_resultado:
+        if mensaje_resultado:
+            mensaje = mensaje_resultado
+        elif ruta_resultado:
             mensaje = (
                 "EL RESULTADO FUE GUARDADO EN LA CARPETA:\n"
                 f"{os.path.dirname(ruta_resultado)}\n"

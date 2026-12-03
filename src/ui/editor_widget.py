@@ -7,6 +7,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtCore import Qt, QEvent, QRect, QRectF, QSize, QRegularExpression
 
+from ui import escala
 from ui.results_window import ERROR_COLOR
 from ui.settings import is_dark, tint, scrollbar_qss
 
@@ -167,6 +168,55 @@ class JavaHighlighter(QSyntaxHighlighter):
             start_index = next_match.capturedStart()
 
 
+PYTHON_KEYWORDS = {
+    "False", "None", "True", "and", "as", "assert", "class", "def", "del",
+    "from", "global", "import", "in", "is", "lambda", "nonlocal", "not", "or", "self",
+}
+PYTHON_CONTROL_KEYWORDS = {
+    "break", "continue", "elif", "else", "except", "finally", "for", "if", "pass",
+    "raise", "return", "try", "while", "with", "yield", "match", "case",
+}
+
+
+class PythonHighlighter(JavaHighlighter):
+    """Resaltado del Python generado, con la misma paleta que el de Java."""
+
+    # en un solo recorrido: un "#" dentro de una cadena no es un comentario
+    _PIEZAS = QRegularExpression(
+        r"""("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(#.*)|(@\w+)"""
+        r"""|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_]\w*\b)(\s*\()?""")
+
+    def _build_rules(self):
+        pal = DARK_SYNTAX if self._dark else LIGHT_SYNTAX
+        self.formatos = {}
+        for nombre, color in pal.items():
+            formato = QTextCharFormat()
+            formato.setForeground(QColor(color))
+            self.formatos[nombre] = formato
+
+    def highlightBlock(self, text):
+        it = self._PIEZAS.globalMatch(text)
+        while it.hasNext():
+            m = it.next()
+            for grupo, clase in ((1, "string"), (2, "comment"), (3, "annotation"),
+                                 (4, "number"), (5, None)):
+                palabra = m.captured(grupo)
+                if not palabra:
+                    continue
+                if clase is None:
+                    if palabra in PYTHON_CONTROL_KEYWORDS:
+                        clase = "control"
+                    elif palabra in PYTHON_KEYWORDS:
+                        clase = "keyword"
+                    elif palabra[0].isupper():
+                        clase = "type"
+                    elif m.captured(6):
+                        clase = "function"
+                if clase:
+                    self.setFormat(m.capturedStart(grupo), m.capturedLength(grupo),
+                                   self.formatos[clase])
+
+
 class LineNumberArea(QWidget):
     def __init__(self, editor):
         super().__init__(editor)
@@ -187,6 +237,7 @@ class CodeEditor(QPlainTextEdit):
         self._bg_color = "#ffffff"
         self._fg_color = "#2b2b2b"
         self._sel_color = "#cfe3f8"
+        self.es_python = False
 
         font = QFont()
         font.setFamilies(EDITOR_FONTS)
@@ -194,7 +245,6 @@ class CodeEditor(QPlainTextEdit):
         font.setStyleHint(QFont.StyleHint.Monospace)
         self.setFont(font)
         self.setTabStopDistance(4 * self.fontMetrics().horizontalAdvance(" "))
-        self.setCursorWidth(2)
         self.setFrameShape(QPlainTextEdit.Shape.NoFrame)
 
         self.blockCountChanged.connect(self.update_line_number_area_width)
@@ -209,6 +259,30 @@ class CodeEditor(QPlainTextEdit):
 
         self._marcas: List[Tuple[QTextCursor, str]] = []  # (texto marcado, mensaje)
         self.document().contentsChange.connect(self._quitar_marcas_editadas)
+        escala.seguir(self, self.aplicar_escala)
+
+    def usar_python(self) -> None:
+        """El editor pasa a resaltar y sangrar Python."""
+        self.es_python = True
+        self.highlighter.setDocument(None)
+        self.highlighter = PythonHighlighter(self.document(), dark=is_dark(self._bg_color))
+
+    # ---------------------------------------------------------------- zoom
+    def aplicar_escala(self) -> None:
+        """Ajusta letra, cursor, tabuladores y margen de números de línea (el
+        zoomIn de Qt no sirve con tamaños en píxeles)."""
+        font = self.font()
+        font.setPixelSize(escala.px(EDITOR_FONT_PX))
+        self.setFont(font)
+        self.line_number_area.setFont(font)
+        self.setCursorWidth(escala.px(2))
+        self.setTabStopDistance(4 * self.fontMetrics().horizontalAdvance(" "))
+        self.update_line_number_area_width(0)
+        cr = self.contentsRect()
+        self.line_number_area.setGeometry(
+            QRect(cr.left(), cr.top(), self.line_number_area_width(), cr.height()))
+        self.viewport().update()
+        self.line_number_area.update()
 
     # ------------------------------------------------------- errores en rojo
     def set_diagnostics(self, diagnosticos: Iterable[Diagnostico]) -> None:
@@ -394,7 +468,9 @@ class CodeEditor(QPlainTextEdit):
         sangria = antes[:len(antes) - len(antes.lstrip(" \t"))]
         ultimo = antes.rstrip()[-1:]
 
-        if ultimo in _PARES:
+        if self.es_python and ultimo == ":":
+            cursor.insertText("\n" + sangria + INDENT)
+        elif ultimo in _PARES:
             interior = sangria + ("\t" if "\t" in sangria else INDENT)
             cursor.insertText("\n" + interior)
             if despues.lstrip()[:1] == _PARES[ultimo]:
@@ -579,7 +655,7 @@ class CodeEditor(QPlainTextEdit):
         if selection_color:
             self._sel_color = selection_color
         self.highlighter.set_dark(is_dark(bg_color))
-        self.setStyleSheet(f"""
+        escala.estilo(self, f"""
             QPlainTextEdit {{
                 background-color: {bg_color};
                 color: {fg_color};
@@ -596,7 +672,7 @@ class CodeEditor(QPlainTextEdit):
         # como el gutter de VS Code: margen a la izquierda y espacio a la derecha
         # (donde VS Code pone los botones de plegado)
         digits = max(2, len(str(max(1, self.blockCount()))))
-        return 18 + self.fontMetrics().horizontalAdvance("9") * digits + 22
+        return escala.px(18) + self.fontMetrics().horizontalAdvance("9") * digits + escala.px(22)
 
     def update_line_number_area_width(self, _):
         self.setViewportMargins(self.line_number_area_width(), 0, 0, 0)
@@ -665,7 +741,7 @@ class CodeEditor(QPlainTextEdit):
                 else:
                     painter.setPen(active_color if block_number == current else number_color)
                 painter.drawText(
-                    0, int(top), self.line_number_area.width() - 22, self.fontMetrics().height(),
+                    0, int(top), self.line_number_area.width() - escala.px(22), self.fontMetrics().height(),
                     Qt.AlignmentFlag.AlignRight, number
                 )
             block = block.next()

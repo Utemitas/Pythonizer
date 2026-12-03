@@ -5,6 +5,26 @@ import re
 from .expresion_semantica import registrar_funcion
 
 
+# Excepciones de Java con equivalente directo en Python; las demás (propias del
+# programa o de javaruntime) conservan su nombre.
+EXCEPCIONES_JAVA = {
+    "Exception": "Exception",
+    "RuntimeException": "RuntimeError",
+    "ArithmeticException": "ArithmeticError",
+    "NullPointerException": "AttributeError",
+    "ArrayIndexOutOfBoundsException": "IndexError",
+    "IndexOutOfBoundsException": "IndexError",
+    "StringIndexOutOfBoundsException": "IndexError",
+    "NumberFormatException": "ValueError",
+    "IllegalArgumentException": "ValueError",
+    "IllegalStateException": "RuntimeError",
+    "ClassCastException": "TypeError",
+    "UnsupportedOperationException": "NotImplementedError",
+    "IOException": "OSError",
+    "FileNotFoundException": "FileNotFoundError",
+}
+
+
 def _texto(valor):
     if valor is None:
         return ""
@@ -161,8 +181,8 @@ def operador_java(op, izquierda, derecha):
     izquierda = _texto(izquierda).strip()
     derecha = _texto(derecha).strip()
 
-    if op == "!=":
-        derecha = derecha
+    if op == "+":
+        return _suma_java(izquierda, derecha)
     if op == ">>>":
         return f"(({izquierda} & 0xffffffffffffffff) >> {derecha})"
     if op == ">>>=":
@@ -171,25 +191,17 @@ def operador_java(op, izquierda, derecha):
     if op == "!":
         return f"not {derecha}"
 
-    if op == "/":
-        if re.fullmatch(r"[+-]?\d+(?:\.\d*)?", izquierda) and re.fullmatch(
-            r"[+-]?\d+(?:\.\d*)?", derecha
-        ):
-            if "." not in izquierda and "." not in derecha:
-                return f"{izquierda} // {derecha}"
-        if re.fullmatch(r"[+-]?\d+", izquierda) and re.fullmatch(
-            r"[+-]?\d+", derecha
-        ):
-            return f"{izquierda} // {derecha}"
-
     if op in ("=" , "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>="):
         if re.search(r"(?:\+=|-=|\*=|/=|%=|&=|\|=|\^=|<<=|>>=|>>>=|(?<![=!<>])=(?![=]))", derecha):
+            anidada = _SUMA_ASIGNADA.match(derecha)
+            if anidada:                  # a = b += c: primero la de dentro
+                return f"{derecha}\n{izquierda} {op} {anidada.group(1)}"
             pasos = _descomponer_asignacion_encadenada(izquierda, op, derecha)
             if pasos:
                 return "\n".join(pasos)
-        if op == "/=":
-            if "." not in derecha:
-                return f"{izquierda} //= {derecha}"
+        elif op == "+=" and not _es_cadena(derecha):
+            # el destino puede ser un texto: Python no le añade un número
+            return f"{izquierda} = javaSuma({izquierda}, {derecha})"
         if op == ">>>=":
             return (
                 f"{izquierda} = (({izquierda} & 0xffffffffffffffff) >> "
@@ -277,8 +289,8 @@ def java_for(inicio, condicion, actualiza, cuerpo):
         "",
         inicio,
     )
-    inicio = inicio.replace(",", "\n")
-    actualiza = actualiza.replace(",", "\n")
+    inicio = _una_por_linea(inicio)
+    actualiza = _una_por_linea(actualiza)
     cabecera = []
     if inicio:
         cabecera.append(inicio)
@@ -306,8 +318,8 @@ def java_for_cab(cabecera, cuerpo):
         "",
         inicio,
     )
-    inicio = inicio.replace(",", "\n")
-    actualiza = actualiza.replace(",", "\n")
+    inicio = _una_por_linea(inicio)
+    actualiza = _una_por_linea(actualiza)
     if not condicion:
         condicion = "True"
     codigo = (inicio + "\n") if inicio else ""
@@ -348,7 +360,6 @@ def java_print(argumentos="", cadena_newline=""):
         argumentos = juntar(argumentos, cadena_newline)
     if not argumentos:
         argumentos = '""'
-    argumentos = _separar_concatenacion_java(argumentos)
     return f"print({argumentos})"
 
 
@@ -361,13 +372,19 @@ def java_println(argumentos="", cadena_newline=""):
 def java_printf(formato, argumentos=""):
     formato = _texto(formato).strip()
     argumentos = _texto(argumentos).strip()
-    argumentos = _separar_concatenacion_java(argumentos)
     if argumentos:
         return f"print({formato} % ({argumentos}))"
     return f"print({formato})"
 
 
-def _separar_concatenacion_java(texto):
+def _una_por_linea(sentencias):
+    """``i = 0, j = 1`` de un ``for`` pasa a ser una sentencia por línea."""
+    return "\n".join(_partes_suma(sentencias, ",")) if sentencias else ""
+
+
+def _partes_suma(texto, separador="+"):
+    """Separa por los "+" (u otro ``separador``) que no están dentro de cadenas
+    ni de paréntesis."""
     partes = []
     inicio = 0
     comilla = None
@@ -387,20 +404,68 @@ def _separar_concatenacion_java(texto):
             continue
         if caracter in ("\"", "'"):
             comilla = caracter
-        elif caracter == "(":
+        elif caracter in "([{":
             profundidad += 1
-        elif caracter == ")":
+        elif caracter in ")]}":
             profundidad -= 1
-        elif caracter == "+" and profundidad == 0:
+        elif caracter == separador and profundidad == 0:
             partes.append(texto[inicio:i].strip())
             inicio = i + 1
     partes.append(texto[inicio:].strip())
-    return ", ".join(
-        parte for parte in (literal_java(parte) if parte in (
-            "true", "false", "null"
-        ) else parte for parte in partes)
-        if parte
+    return partes
+
+
+_LITERAL_CADENA = re.compile(r"""^(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")$""")
+
+
+def _es_cadena(expresion):
+    """True si la expresión es con seguridad un texto."""
+    return any(
+        _LITERAL_CADENA.match(parte)
+        or (parte.startswith(("str(", "javaTexto(")) and parte.endswith(")"))
+        for parte in _partes_suma(expresion)
     )
+
+
+_LITERAL_NUMERO = re.compile(
+    r"^-?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0o[0-7]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)$")
+
+
+def _es_numero(expresion):
+    """True si la expresión es una suma de números escritos tal cual."""
+    return all(_LITERAL_NUMERO.match(parte) for parte in _partes_suma(expresion))
+
+
+def _suma_java(izquierda, derecha):
+    """El ``+`` de Java: suma números y, si hay un texto, convierte el otro
+    operando. Cuando no se sabe qué son, se decide al ejecutar."""
+    cadena_izq, cadena_der = _es_cadena(izquierda), _es_cadena(derecha)
+    if cadena_izq or cadena_der:
+        if not cadena_izq:
+            izquierda = f"javaTexto({izquierda})"
+        if not cadena_der:
+            derecha = f"javaTexto({derecha})"
+        return f"{izquierda} + {derecha}"
+    if _es_numero(izquierda) and _es_numero(derecha):
+        return f"{izquierda} + {derecha}"
+    return f"javaSuma({izquierda}, {derecha})"
+
+
+_SUMA_ASIGNADA = re.compile(r"^([A-Za-z_]\w*) = javaSuma\(\1, .*\)$", re.S)
+
+
+_ASIGNACION_SIMPLE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.+)$", re.S)
+
+
+@registrar_funcion
+def java_parentesis(expresion):
+    """Una asignación entre paréntesis (``(linea = br.readLine()) != null``)
+    solo existe en Python con el operador ``:=``."""
+    expresion = _texto(expresion)
+    coincidencia = _ASIGNACION_SIMPLE.match(expresion.strip())
+    if coincidencia:
+        return f"({coincidencia.group(1)} := {coincidencia.group(2)})"
+    return f"({expresion})"
 
 
 @registrar_funcion
@@ -449,11 +514,15 @@ def java_llamada(nombre_objeto, metodo, argumentos=""):
     nombre_objeto = _texto(nombre_objeto).strip()
     metodo = _texto(metodo).strip()
     argumentos = _texto(argumentos).strip()
-    if metodo == "close":
-        return ""
+    if metodo == "getMessage" and not argumentos:
+        return f"str({nombre_objeto})"
+    if metodo == "printStackTrace" and not argumentos:
+        return f"printStackTrace({nombre_objeto})"
+    if nombre_objeto == "str" and metodo == "valueOf":
+        return f"str({argumentos})"
     if metodo == "equals":
         return f"{nombre_objeto} == {argumentos}" if argumentos else f"{nombre_objeto} == None"
-    if metodo == "length":
+    if metodo == "length" and not argumentos:
         return f"len({nombre_objeto})"
     if metodo == "nextLine":
         return "input()"
@@ -473,6 +542,10 @@ def java_llamada(nombre_objeto, metodo, argumentos=""):
 def java_llamada_nombre(nombre, argumentos=""):
     nombre = _texto(nombre).strip()
     argumentos = _texto(argumentos).strip()
+    if nombre.startswith("len(") and nombre.endswith(")") and not argumentos:
+        return nombre  # s.length(): el acceso al nombre ya se tradujo a len(s)
+    if nombre == "String.valueOf" or nombre == "str.valueOf":
+        return f"str({argumentos})"
     if "." not in nombre:
         return f"{nombre}({argumentos})" if argumentos else f"{nombre}()"
     objeto, metodo = nombre.rsplit(".", 1)
@@ -502,7 +575,7 @@ def java_acceso_nombre(nombre, campo):
 
 
 @registrar_funcion
-def java_clase(nombre, cuerpo):
+def java_clase(nombre, cuerpo, base=""):
     nombre = _texto(nombre).strip()
     cuerpo = _texto(cuerpo).strip()
     patron_constructor = rf"(?m)^def {re.escape(nombre)}\(([^)]*)\):"
@@ -523,12 +596,41 @@ def java_clase(nombre, cuerpo):
         "def __init__(self):",
         cuerpo,
     )
-    codigo = f"import sys\n\nclass {nombre}:\n{bloque_java(cuerpo)}"
-    codigo += (
-        f"\n\nif __name__ == \"__main__\":\n"
-        f"    {nombre}.main(sys.argv[1:] if hasattr(sys, \"argv\") else [])"
-    )
-    return codigo
+    base = _texto(base).strip()
+    if base:
+        base = f"({EXCEPCIONES_JAVA.get(base, base)})"
+    return f"class {nombre}{base}:\n{bloque_java(cuerpo)}"
+
+
+@registrar_funcion
+def java_clases(anteriores, clase):
+    return "\n\n".join(parte for parte in (_texto(anteriores), _texto(clase)) if parte)
+
+
+_CLASE_PYTHON = re.compile(r"(?m)^class ([^\s(:]+)")
+
+
+@registrar_funcion
+def java_programa(clases):
+    """Une las clases del archivo; el arranque va una sola vez y solo si alguna
+    tiene ``static void main``."""
+    clases = _texto(clases)
+    cabeceras = list(_CLASE_PYTHON.finditer(clases))
+    for i, cabecera in enumerate(cabeceras):
+        fin = cabeceras[i + 1].start() if i + 1 < len(cabeceras) else len(clases)
+        if re.search(r"(?m)^    @staticmethod\n    def main\(", clases[cabecera.start():fin]):
+            nombre = cabecera.group(1)
+            return (
+                f"import sys\n\n{clases}"
+                f"\n\nif __name__ == \"__main__\":\n"
+                f"    {nombre}.main(sys.argv[1:] if hasattr(sys, \"argv\") else [])"
+            )
+    return clases
+
+
+@registrar_funcion
+def java_with(recursos, cuerpo):
+    return f"with {recursos}:\n{bloque_java(cuerpo)}"
 
 
 @registrar_funcion
@@ -585,7 +687,9 @@ def java_nuevo_arreglo(tipo, dimensiones, elementos=""):
     if not partes:
         partes = [dimensiones] if dimensiones else ["0"]
 
-    resultado = f"[None] * {partes[-1]}"
+    # como en Java, los arreglos numéricos nacen en cero y los booleanos en false
+    inicial = {"int": "0", "float": "0.0", "bool": "False"}.get(tipo, "None")
+    resultado = f"[{inicial}] * {partes[-1]}"
     for parte in reversed(partes[:-1]):
         resultado = f"[{resultado} for _ in range({parte})]"
     return resultado
@@ -605,22 +709,8 @@ def java_try(cuerpo, manejadores="", final=""):
 def java_catch(tipo, nombre, cuerpo):
     tipo = _texto(tipo).strip()
     nombre = _texto(nombre).strip()
-    excepciones = {
-        "Exception": "Exception",
-        "RuntimeException": "RuntimeError",
-        "ArithmeticException": "ArithmeticError",
-        "NullPointerException": "AttributeError",
-        "ArrayIndexOutOfBoundsException": "IndexError",
-        "IndexOutOfBoundsException": "IndexError",
-        "StringIndexOutOfBoundsException": "IndexError",
-        "NumberFormatException": "ValueError",
-        "IllegalArgumentException": "ValueError",
-        "IllegalStateException": "RuntimeError",
-        "ClassCastException": "TypeError",
-        "UnsupportedOperationException": "NotImplementedError",
-        "IOException": "OSError",
-        "FileNotFoundException": "FileNotFoundError",
-    }
-    excepcion = excepciones.get(tipo, tipo or "Exception")
+    nombres = [parte.strip() for parte in (tipo or "Exception").split("|")]
+    nombres = list(dict.fromkeys(EXCEPCIONES_JAVA.get(n, n) for n in nombres))
+    excepcion = nombres[0] if len(nombres) == 1 else f"({', '.join(nombres)})"
     asignacion = f" as {nombre}" if nombre else ""
     return f"except {excepcion}{asignacion}:\n{bloque_java(cuerpo)}"

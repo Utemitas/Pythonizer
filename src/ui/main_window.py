@@ -1,3 +1,4 @@
+import base64
 import os
 import sys
 import tempfile
@@ -5,12 +6,15 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QSplitter, QTabWidget, QToolButton,
     QFileDialog, QMessageBox, QDialog, QLabel
 )
-from PyQt6.QtCore import Qt, QSize, QPoint, QPointF, QRectF, qInstallMessageHandler
+from PyQt6.QtCore import (
+    Qt, QByteArray, QSize, QPoint, QPointF, QRectF, qInstallMessageHandler
+)
 from PyQt6.QtGui import (
-    QAction, QKeySequence, QIcon, QPixmap, QPainter, QPolygon, QColor, QPen, QFont
+    QAction, QActionGroup, QKeySequence, QIcon, QPixmap, QPainter, QPolygon, QColor, QPen, QFont
 )
 
 from ui.explorer_panel import ExplorerPanel, icono_para_archivo
+from ui import escala
 from ui.editor_widget import CodeEditor, Diagnostico
 from ui.logo import python_logo_path, LOGO_SIZE
 from ui.settings import (
@@ -48,6 +52,9 @@ from ui.analizador_semantico_final_window import AnalizadorSemanticoFinalWindow
 from ui.semantico_bison_window import SemanticoBisonWindow
 from ui.entradas_dialog import EntradasDialog
 from ui.fases import ANALIZADOR_DIR, FASES, TESTS_DIR, Algoritmo, Fase
+from proyecto.proyecto import Proyecto, escribir as escribir_proyecto
+from proyecto.traductores import TraductorBison, TraductorLR, nombre_bison, nombre_lr
+from ui.transpilador import CARPETA_TRANSPILADOR, MOTORES, VistaTranspilador
 
 RESULTADOS_COMPILADOR_DIR = os.path.abspath(
     os.path.join(
@@ -104,12 +111,12 @@ class EditorTabs(QTabWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        cx, cy = self.width() / 2, self.height() / 2 - 40
+        cx, cy = self.width() / 2, self.height() / 2 - escala.px(40)
 
         # logo en marca de agua
-        size = min(180.0, self.width() * 0.3, self.height() * 0.3)
+        size = min(180.0 * escala.factor(), self.width() * 0.3, self.height() * 0.3)
         p.save()
-        p.translate(cx - size / 2, cy - size - 10)
+        p.translate(cx - size / 2, cy - size - escala.px(10))
         p.scale(size / LOGO_SIZE, size / LOGO_SIZE)
         marca = QColor(self._text)
         marca.setAlpha(18)
@@ -119,40 +126,41 @@ class EditorTabs(QTabWidget):
         p.restore()
 
         # atajos: etiqueta a la izquierda, teclas en "teclitas" a la derecha
+        px = escala.px
         label_font = QFont()
-        label_font.setPixelSize(13)
+        label_font.setPixelSize(px(13))
         key_font = QFont()
-        key_font.setPixelSize(11)
+        key_font.setPixelSize(px(11))
         muted = QColor(self._text)
         muted.setAlpha(150)
-        y = cy + 20
+        y = cy + px(20)
         for action in self._hints:
             if action.shortcut().isEmpty():
                 continue
             label = action.text().replace("…", "").replace("&", "")
             p.setFont(label_font)
             p.setPen(muted)
-            p.drawText(QRectF(0, y, cx - 8, 24),
+            p.drawText(QRectF(0, y, cx - px(8), px(24)),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, label)
-            x = cx + 8
+            x = cx + px(8)
             p.setFont(key_font)
             fm = p.fontMetrics()
             for chord in action.shortcut().toString(QKeySequence.SequenceFormat.NativeText).split(", "):
                 for key in chord.split("+"):
-                    w = fm.horizontalAdvance(key) + 10
-                    box = QRectF(x, y + 3, w, 18)
+                    w = fm.horizontalAdvance(key) + px(10)
+                    box = QRectF(x, y + px(3), w, px(18))
                     p.setPen(QPen(QColor(0, 0, 0, 40), 1))
                     p.setBrush(QColor(221, 221, 221, 100))
                     p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3)
                     p.setPen(muted)
                     p.drawText(box, Qt.AlignmentFlag.AlignCenter, key)
-                    x += w + 3
-                x += 6
-            y += 30
+                    x += w + px(3)
+                x += px(6)
+            y += px(30)
         p.end()
 
 
-class MainWindow(QMainWindow):
+class MainWindow(VistaTranspilador, QMainWindow):
     def __init__(self):
         global _qt_message_handler_anterior, _qt_message_handler_instalado
         if not _qt_message_handler_instalado:
@@ -162,22 +170,27 @@ class MainWindow(QMainWindow):
             _qt_message_handler_instalado = True
         super().__init__()
         self.setWindowTitle("Pythonizer — Java to Python Transpiler")
-        self.resize(1300, 850)
+        self.resize(1300, 850)       # la ventana no crece con el zoom: su contenido sí
 
-        self._open_tabs: dict[str, int] = {}  # path -> tab index
         self._results_window: ResultsWindow | None = None
         self._dialogo_entradas: EntradasDialog | None = None
         self._algoritmo_seleccionado: tuple[Fase, Algoritmo] | None = None
+        self._motor_transpilador: str | None = None  # "lr" / "bison" en modo transpilador
         self.settings = AppSettings()
         self.colors = self.settings.get_colors()
         self.lexer = Lexer()
+        escala.instalar()
+        escala.fijar(self.settings.get_zoom(), guardar=False)
 
         self._build_ui()
+        self._crear_panel_salida()
         self.palette = PalettePanel(self)  # panel flotante de F5: qué análisis correr
         self._build_menus()
         self._build_run_button()
         self.apply_theme(self.colors)
         self._restore_last_folder()
+        self._restaurar_sesion()
+        escala.avisos.cambiada.connect(self._al_cambiar_zoom)
 
     # ------------------------------------------------------------------ #
     # construcción de UI
@@ -190,7 +203,7 @@ class MainWindow(QMainWindow):
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
         self.tabs.setDocumentMode(True)
-        self.tabs.setIconSize(QSize(16, 16))
+        escala.seguir(self.tabs, lambda: self.tabs.setIconSize(QSize(escala.px(16), escala.px(16))))
         self.tabs.tabBar().setExpanding(False)
         self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideNone)
         self.tabs.tabCloseRequested.connect(self._close_tab)
@@ -201,7 +214,7 @@ class MainWindow(QMainWindow):
         splitter.addWidget(self.tabs)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([260, 1040])
+        splitter.setSizes([escala.px(260), max(200, 1300 - escala.px(260))])
         splitter.setHandleWidth(1)
 
         self.setCentralWidget(splitter)
@@ -214,7 +227,9 @@ class MainWindow(QMainWindow):
         self.status_encoding = QLabel("UTF-8")
         self.status_eol = QLabel("LF")
         self.status_language = QLabel()
-        for label in (self.status_cursor, self.status_encoding, self.status_eol, self.status_language):
+        self.status_zoom = QLabel()
+        for label in (self.status_cursor, self.status_zoom, self.status_encoding,
+                      self.status_eol, self.status_language):
             status.addPermanentWidget(label)
         self._update_status_bar()
 
@@ -266,6 +281,21 @@ class MainWindow(QMainWindow):
 
         view_menu.addSeparator()
 
+        # "Ctrl+=" cubre el teclado inglés, donde "+" va con Shift
+        for texto, atajos, slot in (
+            ("Zoom In", ("Ctrl++", "Ctrl+="), lambda: escala.cambiar(1)),
+            ("Zoom Out", ("Ctrl+-",), lambda: escala.cambiar(-1)),
+            ("Reset Zoom", ("Ctrl+0",), lambda: escala.fijar(1.0)),
+        ):
+            accion = QAction(texto, self)
+            accion.setShortcuts([QKeySequence(a) for a in atajos])
+            # también con el foco en una ventana de resultados
+            accion.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
+            accion.triggered.connect(lambda _, s=slot: s())
+            view_menu.addAction(accion)
+
+        view_menu.addSeparator()
+
         act_colors = QAction("Colors…", self)
         act_colors.triggered.connect(self._open_color_dialog)
         view_menu.addAction(act_colors)
@@ -287,6 +317,31 @@ class MainWindow(QMainWindow):
                     lambda _, f=fase, a=algoritmo: self._seleccionar_algoritmo(f, a))
                 menu.addAction(accion)
 
+        # --- Transpilador: Java → Python, revisando antes de guardar ---
+        menu = menubar.addMenu("Transpilador")
+        grupo = QActionGroup(self)
+        self._acciones_motor = {}
+        for motor, (nombre, _, _) in MOTORES.items():
+            accion = QAction(f"Abrir con {nombre}", self)
+            accion.setCheckable(True)
+            accion.triggered.connect(lambda _, m=motor: self._seleccionar_transpilador(m))
+            grupo.addAction(accion)
+            menu.addAction(accion)
+            self._acciones_motor[motor] = accion
+        self._grupo_motor = grupo
+        menu.addSeparator()
+        self.act_transpilar = QAction("Transpilar archivo actual", self)
+        self.act_transpilar.triggered.connect(
+            lambda: self.transpilar_actual(self._motor_transpilador or "lr"))
+        menu.addAction(self.act_transpilar)
+        self.act_guardar_traduccion = QAction("Guardar traducción…", self)
+        self.act_guardar_traduccion.triggered.connect(lambda: self.guardar_traduccion())
+        menu.addAction(self.act_guardar_traduccion)
+        self.act_descartar_traduccion = QAction("Descartar traducción", self)
+        self.act_descartar_traduccion.triggered.connect(lambda: self.descartar_traduccion())
+        menu.addAction(self.act_descartar_traduccion)
+        self._al_cambiar_traduccion()
+
         # --- Credits ---
         credits_menu = menubar.addMenu("Credits")
         self.act_credits = QAction("Show credits", self)
@@ -304,20 +359,28 @@ class MainWindow(QMainWindow):
     def _build_run_button(self):
         self.run_button = QToolButton()
         self.run_button.setToolTip("Analizar: elegir fase y algoritmo  —  F5")
-        self.run_button.setIconSize(QSize(16, 16))
-        self.run_button.setFixedSize(30, 26)
         self.run_button.setAutoRaise(True)
         self.run_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.run_button.clicked.connect(self._on_run_clicked)
         self.menuBar().setCornerWidget(self.run_button, Qt.Corner.TopRightCorner)
-        self._update_run_icon("#388a34")  # verde del botón "Run" de VS Code
+
+        def medidas():
+            self.run_button.setIconSize(QSize(escala.px(16), escala.px(16)))
+            self.run_button.setFixedSize(escala.px(30), escala.px(26))
+            self._update_run_icon("#388a34")  # verde del botón "Run" de VS Code
+            # el menú no recalcula solo el hueco de su esquina
+            self.menuBar().setCornerWidget(self.run_button, Qt.Corner.TopRightCorner)
+            self.run_button.show()
+
+        escala.seguir(self.run_button, medidas)
 
     def _update_run_icon(self, color_hex: str):
         size = 16
-        pix = QPixmap(size, size)
+        pix = QPixmap(escala.px(size), escala.px(size))
         pix.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.scale(pix.width() / size, pix.height() / size)
         painter.setBrush(QColor(color_hex))
         painter.setPen(Qt.PenStyle.NoPen)
         triangle = QPolygon([QPoint(3, 1), QPoint(3, size - 1), QPoint(size - 1, size // 2)])
@@ -330,13 +393,17 @@ class MainWindow(QMainWindow):
 
     def _on_run_clicked(self):
         """Inicia el algoritmo seleccionado o permite elegir uno para la próxima vez."""
+        if self._motor_transpilador is not None:
+            self.transpilar_actual(self._motor_transpilador)
+            return
         if self._algoritmo_seleccionado is not None:
             self._ejecutar_algoritmo(*self._algoritmo_seleccionado)
             return
-        self.palette.open_menu(
-            {fase.titulo: (lambda f=fase: self._elegir_algoritmo(f)) for fase in FASES},
-            placeholder="Elige la fase del compilador…",
-        )
+        opciones = {fase.titulo: (lambda f=fase: self._elegir_algoritmo(f)) for fase in FASES}
+        for motor, (nombre, _, _) in MOTORES.items():
+            opciones[f"Transpilador · {nombre}"] = (
+                lambda m=motor: self._seleccionar_transpilador(m))
+        self.palette.open_menu(opciones, placeholder="Elige la fase del compilador…")
 
     def _elegir_algoritmo(self, fase: Fase) -> None:
         self.palette.open_menu(
@@ -352,12 +419,42 @@ class MainWindow(QMainWindow):
             if not self._cerrar_archivos_abiertos():
                 return
         self._algoritmo_seleccionado = (fase, algoritmo)
+        self._marcar_motor(None)
         carpeta = ANALIZADOR_DIR if algoritmo.compilacion else algoritmo.carpeta_abs
         if not os.path.isdir(carpeta):
             carpeta = TESTS_DIR
         self.explorer.open_folder(carpeta)
         self.explorer.show()
         self.run_button.setToolTip(f"Iniciar {algoritmo.nombre}  —  F5")
+
+    def _seleccionar_transpilador(self, motor: str) -> None:
+        """Abre tests/transpilador; desde ahí F5 transpila el .java abierto."""
+        if self._motor_transpilador is None:
+            if not self._cerrar_archivos_abiertos():
+                self._marcar_motor(None)
+                return
+            os.makedirs(CARPETA_TRANSPILADOR, exist_ok=True)
+            self.explorer.open_folder(CARPETA_TRANSPILADOR)
+        self._algoritmo_seleccionado = None
+        self._marcar_motor(motor)
+        self.explorer.show()
+
+    def _marcar_motor(self, motor: "str | None") -> None:
+        """Entra (o sale, con None) del modo transpilador."""
+        self._motor_transpilador = motor
+        self.explorer.model.mostrar_python(motor is not None)
+        self._grupo_motor.setExclusive(False)
+        for clave, accion in self._acciones_motor.items():
+            accion.setChecked(clave == motor)
+        self._grupo_motor.setExclusive(True)
+        if motor is not None:
+            self.run_button.setToolTip(f"Transpilar con {MOTORES[motor][0]}  —  F5")
+
+    def _al_cambiar_traduccion(self) -> None:
+        hay = self._traduccion is not None
+        if hasattr(self, "act_guardar_traduccion"):
+            self.act_guardar_traduccion.setEnabled(hay)
+            self.act_descartar_traduccion.setEnabled(hay)
 
     def _ejecutar_algoritmo(self, fase: Fase, algoritmo: Algoritmo) -> None:
         """Pide las entradas del algoritmo (de su carpeta de pruebas) y lo ejecuta."""
@@ -516,7 +613,7 @@ class MainWindow(QMainWindow):
             gramatica = Gramatica()
             gramatica.cargar_desde_txt(os.path.normpath(ruta_gramatica))
             lexer = Lexer()
-            tokens = lexer.lexerFuente(code)
+            tokens = lexer.lexerFuente(Proyecto(path, self._leer_archivo).fuente_revision(path))
             self._marcar_errores_lexicos(editor, lexer.tablaErrores)
 
             primeros = Primeros(gramatica)
@@ -564,8 +661,12 @@ class MainWindow(QMainWindow):
         code, programa, editor = self._programa(path)
         if code is None:
             return
+        proyecto = self._cargar_proyecto(path, nombre_bison)
+        if proyecto is None:
+            return
         try:
-            resultado = analizar_semantico_bison(code, ejecutable=ejecutable)
+            resultado = analizar_semantico_bison(
+                proyecto.fuente_revision(path), ejecutable=ejecutable, tipos=proyecto.tipos)
         except ErrorFlexBison as error:
             QMessageBox.critical(self, "Error con el analizador semántico Bison", str(error))
             return
@@ -581,24 +682,17 @@ class MainWindow(QMainWindow):
                 for _, linea, columna, descripcion in resultado.errores
             )
 
-        ruta_resultado = ""
+        ruta_resultado, mensaje = "", ""
         if resultado.aceptado and resultado.traduccion:
-            nombre_resultado = (
-                os.path.splitext(os.path.basename(os.path.abspath(path)))[0]
-                + "_resultado.py"
-            )
-            ruta_resultado = os.path.join(RESULTADOS_FLEXBISON_DIR, nombre_resultado)
-            try:
-                os.makedirs(RESULTADOS_FLEXBISON_DIR, exist_ok=True)
-                with open(ruta_resultado, "w", encoding="utf-8", newline="\n") as archivo:
-                    archivo.write(resultado.traduccion)
-            except OSError as error:
-                QMessageBox.warning(
-                    self,
-                    "No se pudo guardar la traducción",
-                    f"No se pudo guardar {ruta_resultado}:\n{error}",
-                )
-                ruta_resultado = ""
+            ruta_resultado, python, mensaje, errores = self._generar_traduccion(
+                proyecto, TraductorBison(ejecutable), RESULTADOS_FLEXBISON_DIR)
+            if ruta_resultado:
+                resultado.traduccion = python
+            if errores:
+                resultado.aceptado = False
+                resultado.errores.extend(
+                    ("Proyecto", str(e.linea), str(e.columna),
+                     f"{os.path.basename(e.ruta)}: {e.mensaje}") for e in errores)
 
         self._mostrar_resultado(
             SemanticoBisonWindow(
@@ -607,6 +701,7 @@ class MainWindow(QMainWindow):
                 programa,
                 ruta_resultado,
                 colors=self.colors,
+                mensaje_resultado=mensaje,
             )
         )
 
@@ -652,8 +747,11 @@ class MainWindow(QMainWindow):
             )
             return
 
+        proyecto = self._cargar_proyecto(path, nombre_lr)
+        if proyecto is None:
+            return
         lexer = Lexer()
-        tokens = lexer.lexerFuente(textos["programa"])
+        tokens = lexer.lexerFuente(proyecto.fuente_revision(path))
         self._marcar_errores_lexicos(editor, lexer.tablaErrores)
 
         try:
@@ -688,46 +786,21 @@ class MainWindow(QMainWindow):
             lexer.tablaErrores,
         )
 
-        traduccion = analizador.traduccion
-        ruta_resultado = None
-        if aceptada and not errores_sintacticos and not lexer.tablaErrores:
-            if isinstance(traduccion, str):
-                nombre_resultado = (
-                    os.path.splitext(os.path.basename(os.path.abspath(path)))[0]
-                    + "_resultado.py"
-                )
-                ruta_resultado = os.path.join(
-                    RESULTADOS_COMPILADOR_DIR, nombre_resultado
-                )
-                try:
-                    os.makedirs(RESULTADOS_COMPILADOR_DIR, exist_ok=True)
-                    with open(ruta_resultado, "w", encoding="utf-8", newline="\n") as archivo:
-                        archivo.write(traduccion)
-                except OSError as error:
-                    QMessageBox.warning(
-                        self,
-                        "No se pudo guardar la traducción",
-                        f"No se pudo guardar {ruta_resultado}:\n{error}",
-                    )
-                    ruta_resultado = None
-
-        if ruta_resultado:
-            mensaje_resultado = (
-                "EL RESULTADO FUE GUARDADO EN LA CARPETA:\n"
-                f"{os.path.dirname(ruta_resultado)}"
-            )
-        elif not aceptada or errores_sintacticos or lexer.tablaErrores:
+        python, errores_proyecto, mensaje_resultado = None, [], ""
+        correcto = aceptada and not errores_sintacticos and not lexer.tablaErrores
+        if not correcto:
             mensaje_resultado = (
                 "EL RESULTADO NO SE GUARDÓ PORQUE EL PROGRAMA TIENE "
                 "ERRORES LÉXICOS O SINTÁCTICOS."
             )
-        elif not isinstance(traduccion, str):
+        elif not isinstance(analizador.traduccion, str):
             mensaje_resultado = "EL ANALIZADOR NO GENERÓ UNA TRADUCCIÓN PARA GUARDAR."
         else:
-            mensaje_resultado = (
-                f"EL RESULTADO NO SE PUDO GUARDAR EN:\n"
-                f"{RESULTADOS_COMPILADOR_DIR}"
-            )
+            _, python, mensaje_resultado, errores_proyecto = self._generar_traduccion(
+                proyecto, TraductorLR(), RESULTADOS_COMPILADOR_DIR)
+            if errores_proyecto:
+                aceptada = False
+                errores_sintacticos = [(e.linea, e.columna, str(e)) for e in errores_proyecto]
 
         nombres = {
             "gramatica": os.path.basename(ruta_gramatica),
@@ -747,8 +820,51 @@ class MainWindow(QMainWindow):
                 errores_sintacticos=errores_sintacticos,
                 colors=getattr(self, "colors", None),
                 mensaje_resultado=mensaje_resultado,
+                traduccion=python,
             )
         )
+
+    def _cargar_proyecto(self, path: str, normalizar) -> "Proyecto | None":
+        """El archivo junto con las clases de otros archivos que utiliza."""
+        try:
+            return Proyecto(path, self._leer_archivo, normalizar)
+        except Exception as error:  # que un error del análisis no tumbe la aplicación
+            QMessageBox.critical(
+                self, "No se pudo leer el proyecto", f"{type(error).__name__}: {error}")
+            return None
+
+    def _generar_traduccion(self, proyecto: Proyecto, traductor, destino: str):
+        """Traduce y guarda el proyecto. Devuelve
+        (ruta del resultado, código del archivo analizado, mensaje, errores)."""
+        try:
+            salida = proyecto.generar(traductor)
+            if salida is None:
+                for ruta in {e.ruta for e in proyecto.errores}:
+                    editor = self._pestana_de(ruta)
+                    if editor is not None:
+                        editor.set_diagnostics(
+                            Diagnostico(e.linea, e.columna, e.mensaje)
+                            for e in proyecto.errores if e.ruta == ruta and e.linea)
+                detalle = "\n".join(str(e)[:160] for e in proyecto.errores[:4])
+                return "", None, f"NO SE GUARDÓ LA TRADUCCIÓN:\n{detalle}", proyecto.errores
+            ruta = escribir_proyecto(salida, destino)
+        except (OSError, ErrorFlexBison) as error:
+            QMessageBox.warning(self, "No se pudo guardar la traducción", str(error))
+            return "", None, f"EL RESULTADO NO SE PUDO GUARDAR EN:\n{destino}", []
+        except Exception as error:
+            QMessageBox.critical(self, "Error al traducir", f"{type(error).__name__}: {error}")
+            return "", None, "NO SE PUDO GENERAR LA TRADUCCIÓN.", []
+
+        carpeta = os.path.join(destino, salida.carpeta) if salida.carpeta else destino
+        mensaje = (f"EL RESULTADO FUE GUARDADO EN LA CARPETA:\n{carpeta}\n"
+                   f"Archivo: {salida.principal}")
+        if salida.es_proyecto:
+            modulos = sum(1 for a in salida.archivos
+                          if not a.endswith(("__init__.py", "javaruntime.py")))
+            mensaje += f"  ({modulos} módulos del proyecto)"
+        if proyecto.avisos:
+            mensaje += "\n" + "\n".join(f"AVISO: {a}" for a in proyecto.avisos[:3])
+        return ruta, salida.archivos[salida.principal], mensaje, []
 
     @staticmethod
     def _linea_token_error(analizador):
@@ -1090,7 +1206,7 @@ class MainWindow(QMainWindow):
         muted = MUTED_TEXT if not is_dark(sidebar_bg) else rgba(text_color, 0.6)
         menu_border = "#cecece" if not is_dark(workspace_bg) else tint(workspace_bg, 50)
 
-        self.setStyleSheet(f"""
+        escala.estilo(self, f"""
             QMainWindow {{ background-color: {workspace_bg}; }}
             QMenuBar {{
                 background-color: {titlebar_bg}; color: {text_color};
@@ -1142,6 +1258,7 @@ class MainWindow(QMainWindow):
             "text_color": text_color,
             "selection_bg": selection_bg,
         })
+        self.panel_salida.apply_colors(colors)
         for i in range(self.tabs.count()):
             editor = self.tabs.widget(i)
             if isinstance(editor, CodeEditor):
@@ -1154,7 +1271,7 @@ class MainWindow(QMainWindow):
         if getattr(self.tabs, "_hints", None):
             self.tabs.set_watermark(self.tabs._hints, text_color)
 
-        self.run_button.setStyleSheet(f"""
+        escala.estilo(self.run_button, f"""
             QToolButton {{ border: none; border-radius: 4px; margin-right: 4px; }}
             QToolButton:hover {{ background-color: {button_bg}; }}
         """)
@@ -1165,14 +1282,42 @@ class MainWindow(QMainWindow):
     def _update_status_bar(self):
         editor = self._current_editor()
         hay_editor = isinstance(editor, CodeEditor)
-        for label in (self.status_cursor, self.status_encoding, self.status_eol, self.status_language):
+        for label in (self.status_cursor, self.status_zoom, self.status_encoding,
+                      self.status_eol, self.status_language):
             label.setVisible(hay_editor)
         if not hay_editor:
             return
         cursor = editor.textCursor()
         self.status_cursor.setText(f"Ln {cursor.blockNumber() + 1}, Col {cursor.positionInBlock() + 1}")
         path = editor.property("file_path") or ""
-        self.status_language.setText("Java" if path.lower().endswith(".java") else "Plain Text")
+        self.status_zoom.setText(f"Zoom {round(100 * escala.factor())}%")
+        if self._es_generado(editor):
+            lenguaje = "Python (sin guardar)"
+        elif path.lower().endswith(".py"):
+            lenguaje = "Python"
+        else:
+            lenguaje = "Java" if path.lower().endswith(".java") else "Plain Text"
+        self.status_language.setText(lenguaje)
+
+    # ------------------------------------------------------------------ #
+    # zoom
+
+    def _al_cambiar_zoom(self, razon: float):
+        """Lo que no se ajusta solo: el ancho del explorador y lo pintado."""
+        izquierda, derecha = self._splitter.sizes()
+        if izquierda:
+            total = izquierda + derecha
+            izquierda = min(round(izquierda * razon), total * 2 // 3)
+            self._splitter.setSizes([izquierda, total - izquierda])
+        bar = self.tabs.tabBar()
+        for i in range(self.tabs.count()):
+            btn = bar.tabButton(i, bar.ButtonPosition.RightSide)
+            if btn is not None:
+                self._medir_boton_cerrar(btn)
+                bar.setTabButton(i, bar.ButtonPosition.RightSide, btn)  # recoloca
+                btn.show()
+        self._update_status_bar()
+        self.tabs.update()
 
     def _open_color_dialog(self):
         dialog = ColorSettingsDialog(self.colors, self)
@@ -1193,7 +1338,109 @@ class MainWindow(QMainWindow):
         if last_folder and os.path.isdir(last_folder):
             self.explorer.open_folder(last_folder)
 
+    # ------------------------------------------------------------------ #
+    # persistencia de la sesión: ventana, pestañas y última tarea
+
+    def _guardar_sesion(self):
+        def texto(datos: QByteArray) -> str:
+            return base64.b64encode(bytes(datos)).decode("ascii")
+
+        pestanas, activa = [], -1
+        for i in range(self.tabs.count()):
+            editor = self.tabs.widget(i)
+            if self._es_generado(editor):   # una traducción sin guardar no se recuerda
+                continue
+            if i == self.tabs.currentIndex():
+                activa = len(pestanas)
+            pestanas.append({"ruta": editor.property("file_path"),
+                             "cursor": editor.textCursor().position()})
+        seleccion = self._algoritmo_seleccionado
+        if self._motor_transpilador is not None:
+            tarea = f"transpilador_{self._motor_transpilador}"
+        else:
+            tarea = seleccion[1].id if seleccion else None
+        self.settings.set_session({
+            "geometria": texto(self.saveGeometry()),
+            "divisor": texto(self._splitter.saveState()),
+            "explorador": not self.explorer.isHidden(),
+            "pestanas": pestanas,
+            "activa": activa,
+            "algoritmo": tarea,
+        })
+
+    def _restaurar_sesion(self):
+        sesion = self.settings.get_session()
+        try:
+            if sesion.get("geometria"):
+                self.restoreGeometry(QByteArray(base64.b64decode(sesion["geometria"])))
+            if sesion.get("divisor"):
+                self._splitter.restoreState(QByteArray(base64.b64decode(sesion["divisor"])))
+            self.explorer.setVisible(sesion.get("explorador", True))
+
+            for fase in FASES:
+                for algoritmo in fase.algoritmos:
+                    if algoritmo.id == sesion.get("algoritmo"):
+                        self._algoritmo_seleccionado = (fase, algoritmo)
+                        self.run_button.setToolTip(f"Iniciar {algoritmo.nombre}  —  F5")
+
+            for motor in MOTORES:
+                if sesion.get("algoritmo") == f"transpilador_{motor}":
+                    self._marcar_motor(motor)
+
+            activa = None
+            for i, pestana in enumerate(sesion.get("pestanas", [])):
+                ruta = pestana.get("ruta")
+                if not ruta or not os.path.isfile(ruta):
+                    continue
+                try:
+                    self._leer_archivo(ruta)
+                except (OSError, UnicodeError):
+                    continue
+                self.open_file(ruta)
+                editor = self._pestana_de(ruta)
+                cursor = editor.textCursor()
+                cursor.setPosition(
+                    min(int(pestana.get("cursor", 0)), editor.document().characterCount() - 1))
+                editor.setTextCursor(cursor)
+                if i == sesion.get("activa"):
+                    activa = editor
+            if activa is not None:
+                self.tabs.setCurrentWidget(activa)
+        except (TypeError, ValueError, AttributeError):
+            pass  # una sesión dañada no debe impedir que la aplicación abra
+
+    def _confirmar_salida(self) -> bool:
+        """Pregunta por los cambios sin guardar; False si se cancela la salida."""
+        if not self._resolver_traduccion("¿Guardar la traducción a Python antes de salir?"):
+            return False
+        activa = self.tabs.currentIndex()
+        for i in range(self.tabs.count()):
+            editor = self.tabs.widget(i)
+            if self._es_generado(editor) or not editor.document().isModified():
+                continue
+            self.tabs.setCurrentIndex(i)
+            ruta = editor.property("file_path")
+            botones = QMessageBox.StandardButton
+            respuesta = QMessageBox.question(
+                self, "Cambios sin guardar",
+                f"¿Guardar los cambios de {os.path.basename(ruta)} antes de salir?",
+                botones.Save | botones.Discard | botones.Cancel, botones.Save)
+            if respuesta == botones.Cancel:
+                return False
+            if respuesta == botones.Save:
+                try:
+                    self.save_current_file()
+                except OSError as error:
+                    QMessageBox.warning(self, "No se pudo guardar el archivo", str(error))
+                    return False
+        self.tabs.setCurrentIndex(activa)      # la que se restaurará al volver
+        return True
+
     def closeEvent(self, event):
+        if not self._confirmar_salida():
+            event.ignore()
+            return
+        self._guardar_sesion()
         current_folder = self.explorer.current_root_folder()
         self.settings.set_last_folder(current_folder)
         self.settings.sync()
@@ -1207,27 +1454,30 @@ class MainWindow(QMainWindow):
     # manejo de pestañas / archivos
 
     def open_file(self, path: str):
-        if not path.lower().endswith((".java", ".txt", ".l", ".y")):
+        if not path.lower().endswith((".java", ".txt", ".l", ".y", ".py")):
             QMessageBox.warning(
                 self, "Archivo no válido",
-                "Solo se admiten archivos .java, .txt, .l y .y",
+                "Solo se admiten archivos .java, .txt, .l, .y y .py",
             )
             return
 
-        if path in self._open_tabs:
-            self.tabs.setCurrentIndex(self._open_tabs[path])
+        abierta = self._pestana_de(path)
+        if abierta is not None:
+            self.tabs.setCurrentWidget(abierta)
             return
 
         editor = CodeEditor()
         editor.apply_colors(
             self.colors["workspace_bg"], self.colors["text_color"], self.colors["selection_bg"]
         )
-        if not path.lower().endswith(".java"):
+        if path.lower().endswith(".py"):
+            editor.usar_python()
+        elif not path.lower().endswith(".java"):
             editor.highlighter.setDocument(None)
         try:
             with open(path, "r", encoding="utf-8") as f:
                 editor.setPlainText(f.read())
-        except OSError as e:
+        except (OSError, UnicodeDecodeError) as e:
             QMessageBox.critical(self, "Error al abrir", str(e))
             return
 
@@ -1238,36 +1488,35 @@ class MainWindow(QMainWindow):
         index = self.tabs.addTab(editor, icono_para_archivo(path), filename)
         self._add_close_button(editor)
         self.tabs.setCurrentIndex(index)
-        self._open_tabs[path] = index
 
     def _add_close_button(self, editor):
         """Botón "x" propio (el de Fusion no se parece al de VS Code); cierra la
         pestaña igual que antes, por el mismo _close_tab."""
+        # sin escala.seguir: un ajuste que capture el botón forma un ciclo que Python
+        # recoge aunque Qt siga usando el botón, y el clic en la "x" cerraba la app
         btn = QToolButton()
         btn.setIcon(self._close_icon)
-        btn.setIconSize(QSize(16, 16))
-        btn.setFixedSize(20, 20)
+        self._medir_boton_cerrar(btn)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setToolTip("Close")
         btn.clicked.connect(lambda: self._close_tab(self.tabs.indexOf(editor)))
         bar = self.tabs.tabBar()
         bar.setTabButton(self.tabs.indexOf(editor), bar.ButtonPosition.RightSide, btn)
 
+    @staticmethod
+    def _medir_boton_cerrar(btn: QToolButton) -> None:
+        btn.setIconSize(QSize(escala.px(16), escala.px(16)))
+        btn.setFixedSize(escala.px(20), escala.px(20))
+
     def _close_tab(self, index: int):
-        widget = self.tabs.widget(index)
-        path = widget.property("file_path") if widget else None
         self.tabs.removeTab(index)
-        if path in self._open_tabs:
-            del self._open_tabs[path]
-        # reindexar rutas de pestañas restantes
-        for p, i in list(self._open_tabs.items()):
-            if i > index:
-                self._open_tabs[p] = i - 1
 
     def _cerrar_archivos_abiertos(self) -> bool:
         """Cierra las pestañas al cambiar de tarea, preguntando por cambios sin guardar."""
-        while self.tabs.count():
-            editor = self.tabs.widget(0)
+        if not self._resolver_traduccion("¿Guardar la traducción a Python antes de cerrarla?"):
+            return False
+        abiertos = [self.tabs.widget(i) for i in range(self.tabs.count())]
+        for editor in [e for e in abiertos if not self._es_generado(e)]:
             if editor.document().isModified():
                 respuesta = QMessageBox.question(
                     self,
@@ -1289,7 +1538,8 @@ class MainWindow(QMainWindow):
                         QMessageBox.warning(self, "No se pudo guardar el archivo", str(error))
                         return False
                     editor.document().setModified(False)
-            self._close_tab(0)
+            self._close_tab(self.tabs.indexOf(editor))
+        self._quitar_traduccion()
         return True
 
     def _current_editor(self) -> CodeEditor | None:
@@ -1298,6 +1548,9 @@ class MainWindow(QMainWindow):
     def save_current_file(self):
         editor = self._current_editor()
         if editor is None:
+            return
+        if self._es_generado(editor):
+            self.guardar_traduccion()
             return
         path = editor.property("file_path")
         if not path:
@@ -1311,18 +1564,22 @@ class MainWindow(QMainWindow):
         editor = self._current_editor()
         if editor is None:
             return
-        path, selected = QFileDialog.getSaveFileName(
-            self, "Guardar como", "",
-            "Java Files (*.java);;Flex Files (*.l);;Bison Files (*.y);;Text Files (*.txt)",
-        )
+        if self._es_generado(editor):
+            self.guardar_traduccion()
+            return
+        filtros = "Java Files (*.java);;Flex Files (*.l);;Bison Files (*.y);;Text Files (*.txt)"
+        if editor.es_python:
+            filtros = "Python Files (*.py);;" + filtros
+        path, selected = QFileDialog.getSaveFileName(self, "Guardar como", "", filtros)
         if path:
-            if not path.lower().endswith((".java", ".txt", ".l", ".y")):
+            if not path.lower().endswith((".java", ".txt", ".l", ".y", ".py")):
                 extension = {
+                    "*.py": ".py",
                     "*.java": ".java",
                     "*.l": ".l",
                     "*.y": ".y",
                     "*.txt": ".txt",
-                }.get(selected, ".java")
+                }.get(selected[selected.find("*"):].rstrip(")"), ".java")
                 path += extension
             with open(path, "w", encoding="utf-8") as f:
                 f.write(editor.toPlainText())
@@ -1331,7 +1588,6 @@ class MainWindow(QMainWindow):
             index = self.tabs.currentIndex()
             self.tabs.setTabText(index, os.path.basename(path))
             self.tabs.setTabIcon(index, icono_para_archivo(path))
-            self._open_tabs[path] = index
             self._update_status_bar()
 
     def _toggle_explorer(self):

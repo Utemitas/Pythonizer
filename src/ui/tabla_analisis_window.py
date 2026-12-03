@@ -17,6 +17,7 @@ Uso:
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QAbstractItemView, QHeaderView
 
+from ui import escala
 from ui.results_window import ResultsWindow, TablePage
 from anaSINanaSEM.Tabla_Analisis.tabla_analisis import ERROR
 
@@ -35,7 +36,7 @@ def _configurar_tabla_lr(page: TablePage, *, anchos: list[int]) -> None:
     encabezado.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
     encabezado.setStretchLastSection(False)
     for columna, ancho in enumerate(anchos):
-        encabezado.resizeSection(columna, ancho)
+        encabezado.resizeSection(columna, escala.px(ancho))
 
 
 def _texto_accion(tabla, estado, terminal) -> str:

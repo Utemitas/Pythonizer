@@ -16,6 +16,7 @@ Uso:
 from PyQt6.QtWidgets import QHeaderView
 from PyQt6.QtCore import Qt
 
+from ui import escala
 from ui.results_window import ResultsWindow, TablePage
 
 
@@ -33,7 +34,10 @@ class ColeccionWindow(ResultsWindow):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        header.setMinimumSectionSize(60)
+        # el ajuste cuelga de la tabla: colgado del encabezado, Python lo recogía
+        tabla = self.page.table
+        escala.seguir(
+            tabla, lambda: tabla.horizontalHeader().setMinimumSectionSize(escala.px(60)))
         # y cada fila mide lo que sus líneas
         self.page.table.verticalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents)

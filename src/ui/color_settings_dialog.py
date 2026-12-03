@@ -5,6 +5,8 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtGui import QColor
 from PyQt6.QtCore import Qt, pyqtSignal
 
+from ui import escala
+
 ROWS = [
     ("titlebar_bg", "Barra superior"),
     ("button_bg", "Botones"),
@@ -19,12 +21,13 @@ ROWS = [
 class ColorSwatch(QPushButton):
     def __init__(self, color_hex: str, parent=None):
         super().__init__(parent)
-        self.setFixedSize(60, 26)
+        escala.seguir(self, lambda: self.setFixedSize(escala.px(60), escala.px(26)))
         self.set_color(color_hex)
 
     def set_color(self, color_hex: str):
         self.color_hex = color_hex
-        self.setStyleSheet(
+        escala.estilo(
+            self,
             f"background-color: {color_hex}; border: 1px solid #cecece; border-radius: 2px;"
         )
 
@@ -36,7 +39,7 @@ class ColorSettingsDialog(QDialog):
     def __init__(self, current_colors: dict, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Personalizar colores")
-        self.setMinimumWidth(360)
+        escala.seguir(self, lambda: self.setMinimumWidth(escala.px(360)))
         self.colors = dict(current_colors)
         self.swatches: dict[str, ColorSwatch] = {}
 
@@ -48,7 +51,7 @@ class ColorSettingsDialog(QDialog):
             row_layout.setContentsMargins(0, 0, 0, 0)
 
             label = QLabel(label_text)
-            label.setMinimumWidth(150)
+            escala.seguir(label, lambda w=label: w.setMinimumWidth(escala.px(150)))
             row_layout.addWidget(label)
             row_layout.addStretch()
 
