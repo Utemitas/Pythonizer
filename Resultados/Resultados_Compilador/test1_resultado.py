@@ -1,4 +1,5 @@
 import sys
+from javaruntime import javaTexto, javaSuma
 
 class test1:
     @staticmethod
@@ -13,21 +14,21 @@ class test1:
         f = 5.5
         g = 'A'
         h = 'B'
-        print('Float values: ', c, ', ', d, '\n')
+        print('Float values: ' + javaTexto(c) + ', ' + javaTexto(d) + '\n')
         str1 = 'Hello'
         if str1 == 'Hello':
 
-            c = c + d
+            c = javaSuma(c, d)
         else:
 
-            str1 = str1 + ' World'
+            str1 = javaTexto(str1) + ' World'
         arr = [1, 2, 3, 4, 5]
         for n in arr:
 
-            print('Array element: ', n)
+            print('Array element: ' + javaTexto(n))
         while a < 5:
 
-            print('Value of a: ', a)
+            print('Value of a: ' + javaTexto(a))
             a += 1
 
 if __name__ == "__main__":

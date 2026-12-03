@@ -182,12 +182,7 @@ def operador_java(op, izquierda, derecha):
     derecha = _texto(derecha).strip()
 
     if op == "+":
-        # Java convierte a texto el otro operando de una concatenación; Python no.
-        cadena_izq, cadena_der = _es_cadena(izquierda), _es_cadena(derecha)
-        if cadena_izq and not cadena_der:
-            derecha = _como_texto(derecha)
-        elif cadena_der and not cadena_izq:
-            izquierda = _como_texto(izquierda)
+        return _suma_java(izquierda, derecha)
     if op == ">>>":
         return f"(({izquierda} & 0xffffffffffffffff) >> {derecha})"
     if op == ">>>=":
@@ -196,25 +191,17 @@ def operador_java(op, izquierda, derecha):
     if op == "!":
         return f"not {derecha}"
 
-    if op == "/":
-        if re.fullmatch(r"[+-]?\d+(?:\.\d*)?", izquierda) and re.fullmatch(
-            r"[+-]?\d+(?:\.\d*)?", derecha
-        ):
-            if "." not in izquierda and "." not in derecha:
-                return f"{izquierda} // {derecha}"
-        if re.fullmatch(r"[+-]?\d+", izquierda) and re.fullmatch(
-            r"[+-]?\d+", derecha
-        ):
-            return f"{izquierda} // {derecha}"
-
     if op in ("=" , "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>="):
         if re.search(r"(?:\+=|-=|\*=|/=|%=|&=|\|=|\^=|<<=|>>=|>>>=|(?<![=!<>])=(?![=]))", derecha):
+            anidada = _SUMA_ASIGNADA.match(derecha)
+            if anidada:                  # a = b += c: primero la de dentro
+                return f"{derecha}\n{izquierda} {op} {anidada.group(1)}"
             pasos = _descomponer_asignacion_encadenada(izquierda, op, derecha)
             if pasos:
                 return "\n".join(pasos)
-        if op == "/=":
-            if "." not in derecha:
-                return f"{izquierda} //= {derecha}"
+        elif op == "+=" and not _es_cadena(derecha):
+            # el destino puede ser un texto: Python no le añade un número
+            return f"{izquierda} = javaSuma({izquierda}, {derecha})"
         if op == ">>>=":
             return (
                 f"{izquierda} = (({izquierda} & 0xffffffffffffffff) >> "
@@ -302,8 +289,8 @@ def java_for(inicio, condicion, actualiza, cuerpo):
         "",
         inicio,
     )
-    inicio = inicio.replace(",", "\n")
-    actualiza = actualiza.replace(",", "\n")
+    inicio = _una_por_linea(inicio)
+    actualiza = _una_por_linea(actualiza)
     cabecera = []
     if inicio:
         cabecera.append(inicio)
@@ -331,8 +318,8 @@ def java_for_cab(cabecera, cuerpo):
         "",
         inicio,
     )
-    inicio = inicio.replace(",", "\n")
-    actualiza = actualiza.replace(",", "\n")
+    inicio = _una_por_linea(inicio)
+    actualiza = _una_por_linea(actualiza)
     if not condicion:
         condicion = "True"
     codigo = (inicio + "\n") if inicio else ""
@@ -390,8 +377,14 @@ def java_printf(formato, argumentos=""):
     return f"print({formato})"
 
 
-def _partes_suma(texto):
-    """Separa por los "+" que no están dentro de cadenas ni de paréntesis."""
+def _una_por_linea(sentencias):
+    """``i = 0, j = 1`` de un ``for`` pasa a ser una sentencia por línea."""
+    return "\n".join(_partes_suma(sentencias, ",")) if sentencias else ""
+
+
+def _partes_suma(texto, separador="+"):
+    """Separa por los "+" (u otro ``separador``) que no están dentro de cadenas
+    ni de paréntesis."""
     partes = []
     inicio = 0
     comilla = None
@@ -415,7 +408,7 @@ def _partes_suma(texto):
             profundidad += 1
         elif caracter in ")]}":
             profundidad -= 1
-        elif caracter == "+" and profundidad == 0:
+        elif caracter == separador and profundidad == 0:
             partes.append(texto[inicio:i].strip())
             inicio = i + 1
     partes.append(texto[inicio:].strip())
@@ -428,13 +421,37 @@ _LITERAL_CADENA = re.compile(r"""^(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")$""")
 def _es_cadena(expresion):
     """True si la expresión es con seguridad un texto."""
     return any(
-        _LITERAL_CADENA.match(parte) or (parte.startswith("str(") and parte.endswith(")"))
+        _LITERAL_CADENA.match(parte)
+        or (parte.startswith(("str(", "javaTexto(")) and parte.endswith(")"))
         for parte in _partes_suma(expresion)
     )
 
 
-def _como_texto(expresion):
-    return f"str({expresion})"
+_LITERAL_NUMERO = re.compile(
+    r"^-?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0o[0-7]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)$")
+
+
+def _es_numero(expresion):
+    """True si la expresión es una suma de números escritos tal cual."""
+    return all(_LITERAL_NUMERO.match(parte) for parte in _partes_suma(expresion))
+
+
+def _suma_java(izquierda, derecha):
+    """El ``+`` de Java: suma números y, si hay un texto, convierte el otro
+    operando. Cuando no se sabe qué son, se decide al ejecutar."""
+    cadena_izq, cadena_der = _es_cadena(izquierda), _es_cadena(derecha)
+    if cadena_izq or cadena_der:
+        if not cadena_izq:
+            izquierda = f"javaTexto({izquierda})"
+        if not cadena_der:
+            derecha = f"javaTexto({derecha})"
+        return f"{izquierda} + {derecha}"
+    if _es_numero(izquierda) and _es_numero(derecha):
+        return f"{izquierda} + {derecha}"
+    return f"javaSuma({izquierda}, {derecha})"
+
+
+_SUMA_ASIGNADA = re.compile(r"^([A-Za-z_]\w*) = javaSuma\(\1, .*\)$", re.S)
 
 
 _ASIGNACION_SIMPLE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.+)$", re.S)

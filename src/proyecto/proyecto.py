@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
 from proyecto import preparador
+from proyecto.aritmetica import Aritmetica
 from proyecto.esquema import Archivo, Clase, es_nombre
 from proyecto import javaruntime
 
@@ -70,6 +71,7 @@ class Proyecto:
         self._cache: Dict[str, Optional[Archivo]] = {}
         self._indices: Dict[str, Dict[str, Tuple[Archivo, Clase]]] = {}
         self.archivos: Dict[str, Archivo] = {}
+        self._aritmetica: Optional[Aritmetica] = None
 
         principal = self._archivo(self.entrada)
         if principal is None:
@@ -255,7 +257,8 @@ class Proyecto:
         return campos, metodos
 
     def fuente_traduccion(self, ruta: str) -> str:
-        """La fuente de la que sale el Python: con los miembros calificados."""
+        """La fuente de la que sale el Python: con los miembros calificados y la
+        aritmética de Java hecha explícita."""
         archivo = self.archivos[os.path.abspath(ruta)]
         ediciones = preparador.casts_y_anotaciones(archivo, set(self.tipos) | _TIPOS_JAVA)
         ediciones += preparador.escaneres(archivo)
@@ -265,7 +268,19 @@ class Proyecto:
                 e for e in preparador.calificar(archivo, clase, *self._miembros(archivo, clase))
                 if not any(i <= e[0] < f for i, f in borrados)
             ]
-        return preparador.aplicar(archivo.fuente, ediciones)
+        return self._con_aritmetica(ruta, preparador.aplicar(archivo.fuente, ediciones))
+
+    def _con_aritmetica(self, ruta: str, fuente: str) -> str:
+        if self._aritmetica is None:
+            self._aritmetica = Aritmetica(self.fuente_revision(r) for r in self.archivos)
+        try:
+            return self._aritmetica.reescribir(fuente)
+        except SyntaxError:
+            aviso = (f"No se pudieron comprobar los tipos de {os.path.basename(ruta)}: "
+                     "sus divisiones pueden no dar lo mismo que en Java.")
+            if aviso not in self.avisos:
+                self.avisos.append(aviso)
+            return fuente
 
     # ------------------------------------------------------------ generación
     def generar(self, traducir: Callable[[str, Tuple[str, ...]], Traduccion]) -> Optional[Salida]:
@@ -321,6 +336,20 @@ class Proyecto:
         nombre = os.path.basename(self.raiz) or "proyecto"
         return Salida(archivos, principal, proyecto, nombre if proyecto else "")
 
+    def _importar_ancestros(self, clase: Clase, archivo: Archivo, destino: str) -> List[str]:
+        """Los ``import`` de las superclases de ``clase`` que viven en otros
+        módulos, de la más general a la más cercana."""
+        lineas, vistas = [], {id(clase)}
+        while clase.base:
+            hallada = self.resolver(clase.base, archivo)
+            if not hallada or id(hallada[1]) in vistas or hallada[0].ruta == destino:
+                break
+            archivo, clase = hallada
+            vistas.add(id(clase))
+            modulo = ".".join(self._modulo(archivo.ruta))
+            lineas.insert(0, f"from {modulo} import {self.normalizar(clase.nombre)}")
+        return lineas
+
     def _modulo_python(self, ruta: str, python: str, proyecto: bool) -> Tuple[str, bool]:
         archivo = self.archivos[ruta]
         arranque = _ARRANQUE.search(python)
@@ -358,7 +387,13 @@ class Proyecto:
                         continue          # otra clase con el mismo nombre
                     linea = f"from {modulo} import {nombre}"
                     temprano = nombre in bases or re.search(rf"\b{re.escape(nombre)}\b", estaticos)
-                    (arriba if temprano else abajo).append(linea)
+                    destino = arriba if temprano else abajo
+                    # la superclase se carga antes: si ella usa a la subclase,
+                    # importar primero la subclase cerraría un ciclo a medias
+                    destino += self._importar_ancestros(clase, otro, ruta)
+                    destino.append(linea)
+        arriba = list(dict.fromkeys(arriba))
+        abajo = [linea for linea in dict.fromkeys(abajo) if linea not in arriba]
 
         partes = self._modulo(ruta)
         cabecera = []
@@ -451,12 +486,18 @@ def _inicializar_en_constructor(python: str, clase: Clase,
     return "\n".join(lineas[:inicio + 1] + cuerpo + ([""] if resto else []) + resto)
 
 
+def rutas_destino(salida: Salida, destino: str) -> Dict[str, str]:
+    """Dónde quedaría cada archivo de la salida al guardarla en ``destino``."""
+    base = os.path.join(destino, salida.carpeta) if salida.es_proyecto else destino
+    return {relativa: os.path.normpath(os.path.join(base, *relativa.split("/")))
+            for relativa in salida.archivos}
+
+
 def escribir(salida: Salida, destino: str) -> str:
     """Guarda la salida bajo ``destino`` y devuelve la ruta del módulo principal."""
-    base = os.path.join(destino, salida.carpeta) if salida.es_proyecto else destino
-    for relativa, contenido in salida.archivos.items():
-        ruta = os.path.join(base, *relativa.split("/"))
+    rutas = rutas_destino(salida, destino)
+    for relativa, ruta in rutas.items():
         os.makedirs(os.path.dirname(ruta), exist_ok=True)
         with open(ruta, "w", encoding="utf-8", newline="\n") as archivo:
-            archivo.write(contenido)
-    return os.path.join(base, *salida.principal.split("/"))
+            archivo.write(salida.archivos[relativa])
+    return rutas[salida.principal]

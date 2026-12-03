@@ -827,6 +827,17 @@ static void actualizar_valor(const char *nombre, const char *dato) {
     }
 }
 
+/* El operando de una concatenación; los literales de texto ya lo son. */
+static char *como_texto(ValorExpr operando) {
+    const char *codigo = operando.codigo;
+    size_t largo = strlen(codigo);
+    if (strcmp(operando.tipo, "String") == 0 &&
+        (strncmp(codigo, "javaTexto(", 10) == 0 ||
+         (largo > 1 && (codigo[0] == '"' || codigo[0] == '\'') && codigo[largo - 1] == codigo[0])))
+        return operando.codigo;
+    return formatear("javaTexto(%s)", codigo);
+}
+
 static ValorExpr operacion(const char *op, ValorExpr izquierda, ValorExpr derecha) {
     const char *tipo = "desconocido";
     if (strcmp(op, "==") == 0 || strcmp(op, "!=") == 0 || strcmp(op, "<") == 0 ||
@@ -849,7 +860,12 @@ static ValorExpr operacion(const char *op, ValorExpr izquierda, ValorExpr derech
     if (strcmp(op, "/") == 0 && strcmp(tipo, "int") == 0) opPython = "//";
     char *codigo;
     if (strcmp(op, "+") == 0 && strcmp(tipo, "String") == 0)
-        codigo = formatear("str(%s) + str(%s)", izquierda.codigo, derecha.codigo);
+        codigo = formatear("%s + %s", como_texto(izquierda), como_texto(derecha));
+    else if (strcmp(op, "+") == 0 &&
+             (strcmp(izquierda.tipo, "desconocido") == 0 ||
+              strcmp(derecha.tipo, "desconocido") == 0))
+        /* podría ser un texto (lo que devuelve un método): se decide al ejecutar */
+        codigo = formatear("javaSuma(%s, %s)", izquierda.codigo, derecha.codigo);
     else
         codigo = formatear("%s %s %s", izquierda.codigo, opPython, derecha.codigo);
     return valor(codigo, tipo, codigo);
@@ -898,7 +914,8 @@ static ValorExpr incremento(ValorExpr objetivo, const char *signo, int prefijo) 
 static ValorExpr asignacion(ValorExpr izquierda, const char *op, ValorExpr derecha) {
     const char *tipoIzquierdo = buscar_tipo(izquierda.codigo);
     const char *opPython = op;
-    if (strcmp(tipoIzquierdo, "desconocido") != 0 &&
+    int concatena = strcmp(op, "+=") == 0 && strcmp(tipoIzquierdo, "String") == 0;
+    if (!concatena && strcmp(tipoIzquierdo, "desconocido") != 0 &&
         !tipos_compatibles(tipoIzquierdo, derecha.tipo)) {
         error_semantico(formatear("No se puede asignar un valor de tipo '%s' a '%s' (%s).",
                                   derecha.tipo, izquierda.codigo, tipoIzquierdo));
@@ -907,8 +924,15 @@ static ValorExpr asignacion(ValorExpr izquierda, const char *op, ValorExpr derec
     if (strcmp(op, "/=") == 0 &&
         (strcmp(tipoIzquierdo, "int") == 0 || strcmp(tipoIzquierdo, "long") == 0))
         opPython = "//=";
-    ValorExpr salida = valor(formatear("%s %s %s", izquierda.codigo, opPython, derecha.codigo),
-                             tipoIzquierdo, derecha.valor);
+    char *codigo;
+    if (concatena)
+        codigo = formatear("%s += %s", izquierda.codigo, como_texto(derecha));
+    else if (strcmp(op, "+=") == 0 && strcmp(tipoIzquierdo, "desconocido") == 0)
+        codigo = formatear("%s = javaSuma(%s, %s)", izquierda.codigo, izquierda.codigo,
+                           derecha.codigo);
+    else
+        codigo = formatear("%s %s %s", izquierda.codigo, opPython, derecha.codigo);
+    ValorExpr salida = valor(codigo, tipoIzquierdo, derecha.valor);
     if (strcmp(op, "=") == 0 && es_nombre_simple(izquierda.codigo)) {
         salida.esAsignacion = 1;
         salida.sentencia = salida.codigo;
@@ -927,6 +951,12 @@ static ValorExpr llamada(ValorExpr objetivo, const char *argumentos) {
         strcmp(nombre, "System.err.printf") == 0) {
         return valor(formatear("print(%s)", argumentos), "void", "");
     }
+    /* la aritmética de Java que ya viene explícita (proyecto/aritmetica.py) */
+    if (strcmp(nombre, "javaDiv") == 0 || strcmp(nombre, "javaMod") == 0 ||
+        strcmp(nombre, "javaEntero") == 0)
+        return valor(formatear("%s(%s)", nombre, argumentos), "int", "");
+    if (strcmp(nombre, "javaDecimal") == 0 || strcmp(nombre, "javaRestoDecimal") == 0)
+        return valor(formatear("%s(%s)", nombre, argumentos), "double", "");
     if (strcmp(nombre, "super()") == 0)
         return valor(formatear("super().__init__(%s)", argumentos), "void", "");
     if (strncmp(nombre, "len(", 4) == 0 && *argumentos == '\0' &&

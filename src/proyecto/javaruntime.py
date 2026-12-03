@@ -8,6 +8,7 @@ new FileWriter("datos.txt", true))``); aquí cada uno se implementa sobre
 Pythonizer copia este archivo junto a las traducciones que lo necesitan.
 """
 
+import math
 import os
 import pickle
 import sys
@@ -18,7 +19,14 @@ __all__ = [
     "PrintWriter", "Scanner", "LectorArchivo", "FileInputStream", "FileOutputStream",
     "ObjectInputStream", "ObjectOutputStream",
     "EOFException", "ClassNotFoundException",
+    "RuntimeException", "ArithmeticException", "NullPointerException",
+    "ArrayIndexOutOfBoundsException", "IndexOutOfBoundsException",
+    "StringIndexOutOfBoundsException", "NumberFormatException",
+    "IllegalArgumentException", "IllegalStateException", "ClassCastException",
+    "UnsupportedOperationException", "IOException", "FileNotFoundException",
     "Integer", "Long", "Float", "Double", "Boolean", "printStackTrace",
+    "javaTexto", "javaSuma",
+    "javaDiv", "javaMod", "javaRestoDecimal", "javaEntero", "javaDecimal",
 ]
 
 
@@ -30,6 +38,19 @@ class ClassNotFoundException(Exception):
     pass
 
 
+# las excepciones de Java con equivalente directo, para ``new`` y ``catch``
+RuntimeException = IllegalStateException = RuntimeError
+ArithmeticException = ArithmeticError
+NullPointerException = AttributeError
+ArrayIndexOutOfBoundsException = IndexError
+IndexOutOfBoundsException = StringIndexOutOfBoundsException = IndexError
+NumberFormatException = IllegalArgumentException = ValueError
+ClassCastException = TypeError
+UnsupportedOperationException = NotImplementedError
+IOException = OSError
+FileNotFoundException = FileNotFoundError
+
+
 def _texto(valor):
     """El texto que escribiría Java para ``valor``."""
     if valor is None:
@@ -38,7 +59,75 @@ def _texto(valor):
         return "true"
     if valor is False:
         return "false"
+    if hasattr(valor, "toString"):
+        return valor.toString()
     return str(valor)
+
+
+def javaTexto(valor):
+    """``valor`` como lo convierte Java al concatenarlo (``true``, ``null``)."""
+    return _texto(valor)
+
+
+def javaSuma(a, b):
+    """El ``+`` de Java cuando al traducir no se conocen los tipos: concatena si
+    alguno es texto (o ``null``) y suma en caso contrario."""
+    if isinstance(a, str) or isinstance(b, str) or a is None or b is None:
+        return _texto(a) + _texto(b)
+    return a + b
+
+
+def _numero(valor):
+    """Un ``char`` cuenta como su código."""
+    return ord(valor) if isinstance(valor, str) and len(valor) == 1 else valor
+
+
+def javaDiv(a, b):
+    """El ``/`` de Java: entre enteros descarta los decimales (hacia cero)."""
+    a, b = _numero(a), _numero(b)
+    if isinstance(a, int) and isinstance(b, int):
+        if b == 0:
+            raise ZeroDivisionError("/ by zero")
+        cociente = abs(a) // abs(b)
+        return cociente if (a < 0) == (b < 0) else -cociente
+    if b == 0:                              # entre decimales Java no falla
+        return math.nan if a == 0 else math.copysign(math.inf, a) * math.copysign(1, b)
+    return a / b
+
+
+def javaMod(a, b):
+    """El ``%`` de Java: el resto lleva el signo del dividendo."""
+    a, b = _numero(a), _numero(b)
+    if isinstance(a, int) and isinstance(b, int):
+        if b == 0:
+            raise ZeroDivisionError("/ by zero")
+        resto = abs(a) % abs(b)
+        return resto if a >= 0 else -resto
+    return javaRestoDecimal(a, b)
+
+
+def javaRestoDecimal(a, b):
+    """El ``%`` de Java cuando alguno es decimal."""
+    a, b = _numero(a), _numero(b)
+    if b == 0 or math.isinf(a):
+        return math.nan
+    return math.fmod(a, b)
+
+
+def javaEntero(valor):
+    """``(int) valor``: descarta los decimales."""
+    valor = _numero(valor)
+    if isinstance(valor, float):
+        if math.isnan(valor):
+            return 0
+        if math.isinf(valor):
+            return 2147483647 if valor > 0 else -2147483648
+    return int(valor)
+
+
+def javaDecimal(valor):
+    """``valor`` guardado en un ``double``."""
+    return None if valor is None else float(_numero(valor))
 
 
 class _Cerrable:

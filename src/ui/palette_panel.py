@@ -22,6 +22,8 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QEvent, QSize
 from PyQt6.QtGui import QColor
 
+from ui import escala
+
 _ROW_H = 28
 _MAX_LIST_ROWS = 8
 
@@ -63,6 +65,18 @@ _STYLE = """
 """
 
 
+def _margenes(layout) -> None:
+    layout.setContentsMargins(escala.px(8), escala.px(8), escala.px(8), escala.px(6))
+    layout.setSpacing(escala.px(6))
+    layout.activate()
+
+
+def _ancho(host, minimo: int, maximo: int) -> int:
+    """Ancho del panel flotante, sin salirse de la ventana."""
+    libre = host.width() - escala.px(40)
+    return min(host.width(), max(escala.px(minimo), min(escala.px(maximo), libre)))
+
+
 class PalettePanel(QFrame):
     def __init__(self, host):
         super().__init__(host)
@@ -70,7 +84,7 @@ class PalettePanel(QFrame):
         self._options: Dict[str, Callable[[], None]] = {}
 
         self.setObjectName("palette")
-        self.setStyleSheet(_STYLE)
+        escala.estilo(self, _STYLE)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         shadow = QGraphicsDropShadowEffect(self)
@@ -80,8 +94,6 @@ class PalettePanel(QFrame):
         self.setGraphicsEffect(shadow)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 6)
-        layout.setSpacing(6)
 
         self.input = QLineEdit(self)
         self.input.setObjectName("paletteInput")
@@ -103,6 +115,12 @@ class PalettePanel(QFrame):
         layout.addWidget(self.hint)
 
         self.hide()
+        escala.seguir(self, self._aplicar_escala)
+
+    def _aplicar_escala(self):
+        _margenes(self.layout())
+        if self.isVisible():
+            self._refilter(self.input.text())     # filas y tamaño nuevos
 
     # ------------------------------------------------------------- API
     def open_menu(self, options: Dict[str, Callable[[], None]],
@@ -135,7 +153,7 @@ class PalettePanel(QFrame):
         for nombre in self._options:
             if texto in nombre.lower():
                 item = QListWidgetItem(nombre)
-                item.setSizeHint(QSize(0, _ROW_H))  # el padding del estilo no define la altura
+                item.setSizeHint(QSize(0, escala.px(_ROW_H)))  # el padding del estilo no define la altura
                 self.list.addItem(item)
         if self.list.count():
             self.list.setCurrentRow(0)
@@ -161,14 +179,15 @@ class PalettePanel(QFrame):
     # ------------------------------------------------------- geometría
     def _reposition(self):
         host = self._host
-        ancho = max(320, min(520, host.width() - 40))
+        ancho = _ancho(host, 320, 520)
         filas = max(1, min(self.list.count(), _MAX_LIST_ROWS))
-        self.list.setFixedHeight(filas * _ROW_H + 4)
+        self.list.setFixedHeight(filas * escala.px(_ROW_H) + escala.px(4))
 
         self.setFixedWidth(ancho)
         self.setFixedHeight(self.layout().sizeHint().height())
         x = (host.width() - ancho) // 2
-        y = host.menuBar().height() + 6 if hasattr(host, "menuBar") else 6
+        margen = escala.px(6)
+        y = host.menuBar().height() + margen if hasattr(host, "menuBar") else margen
         self.move(max(0, x), y)
 
     # --------------------------------------------------------- eventos
@@ -229,7 +248,7 @@ class NamePrompt(QFrame):
         self._al_aceptar = None
 
         self.setObjectName("palette")
-        self.setStyleSheet(_STYLE)
+        escala.estilo(self, _STYLE)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         shadow = QGraphicsDropShadowEffect(self)
@@ -239,8 +258,6 @@ class NamePrompt(QFrame):
         self.setGraphicsEffect(shadow)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 6)
-        layout.setSpacing(6)
 
         self.title = QLabel(self)
         self.title.setObjectName("paletteTitle")
@@ -257,6 +274,14 @@ class NamePrompt(QFrame):
         layout.addWidget(self.hint)
 
         self.hide()
+        escala.seguir(self, self._aplicar_escala)
+
+    def _aplicar_escala(self):
+        _margenes(self.layout())
+        if self.hint.styleSheet():
+            self.hint.setStyleSheet(escala.qss(self._ERROR))
+        if self.isVisible():
+            self._reposition()
 
     # ------------------------------------------------------------- API
     def ask(self, titulo, inicial="", validar=None, al_aceptar=None,
@@ -288,7 +313,7 @@ class NamePrompt(QFrame):
     # ----------------------------------------------------------- lógica
     def _set_hint(self, error: str = ""):
         if error:
-            self.hint.setStyleSheet(self._ERROR)
+            self.hint.setStyleSheet(escala.qss(self._ERROR))
             self.hint.setText(error)
         else:
             self.hint.setStyleSheet("")  # vuelve al estilo gris del panel
@@ -309,11 +334,12 @@ class NamePrompt(QFrame):
     # ------------------------------------------------------- geometría
     def _reposition(self):
         host = self._host
-        ancho = max(300, min(440, host.width() - 40))
+        ancho = _ancho(host, 300, 440)
         self.setFixedWidth(ancho)
         self.setFixedHeight(self.layout().sizeHint().height())
         x = (host.width() - ancho) // 2
-        y = host.menuBar().height() + 6 if hasattr(host, "menuBar") else 6
+        margen = escala.px(6)
+        y = host.menuBar().height() + margen if hasattr(host, "menuBar") else margen
         self.move(max(0, x), y)
 
     # --------------------------------------------------------- eventos

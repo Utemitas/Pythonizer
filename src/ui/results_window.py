@@ -21,18 +21,20 @@ from typing import Iterable, List, Optional, Sequence, Tuple
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QFrame, QSizePolicy,
-    QButtonGroup, QAbstractItemView,
+    QButtonGroup, QAbstractItemView, QTreeView,
 )
 from PyQt6.QtCore import (
     Qt, QEvent, QPoint, QRect, QPropertyAnimation, QEasingCurve, QParallelAnimationGroup,
 )
 
+from ui import escala
 from ui.settings import (
     AppSettings, with_defaults, rgba, tint, border_for, controls_qss, scrollbar_qss,
     ACCENT, MUTED_TEXT, is_dark,
 )
 
 _UNDERLINE_H = 1  # como el borde de la pestaña activa en los paneles de VS Code
+_ALTO_FILA = 30   # de las tablas, al 100 %
 
 OK_COLOR = "#388a34"
 ERROR_COLOR = "#e51400"
@@ -130,7 +132,7 @@ class TabBar(QWidget):
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(28)
+        layout.setSpacing(escala.px(28))
         layout.addStretch()
 
         group = QButtonGroup(self)
@@ -148,7 +150,6 @@ class TabBar(QWidget):
 
         self._underline = QFrame(self)
         self._underline.setObjectName("tabUnderline")
-        self._underline.setFixedHeight(_UNDERLINE_H)
 
         self._buttons[0].setChecked(True)
 
@@ -158,6 +159,14 @@ class TabBar(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.aplicar_escala()
+
+    def aplicar_escala(self):
+        # con mucho zoom las pestañas se juntan antes que recortarse
+        libre = self.width() - sum(b.sizeHint().width() for b in self._buttons)
+        hueco = libre // (len(self._buttons) + 1)
+        self.layout().setSpacing(max(escala.px(4), min(escala.px(28), hueco)))
+        self.layout().activate()
         self._move_underline(animated=False)
 
     def set_on_change(self, callback):
@@ -183,7 +192,9 @@ class TabBar(QWidget):
 
     def _move_underline(self, animated: bool):
         btn = self._buttons[self._current]
-        target = QRect(btn.x(), self.height() - _UNDERLINE_H, btn.width(), _UNDERLINE_H)
+        alto = escala.px(_UNDERLINE_H)
+        self._underline.setFixedHeight(alto)
+        target = QRect(btn.x(), self.height() - alto, btn.width(), alto)
         if not animated:
             self._underline.setGeometry(target)
             return
@@ -209,6 +220,8 @@ def _make_table(headers: List[str]) -> QTableWidget:
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     table.setAlternatingRowColors(True)
     table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+    # el alto de fila no sigue solo al zoom
+    escala.seguir(table, lambda: table.verticalHeader().setDefaultSectionSize(escala.px(_ALTO_FILA)))
     return table
 
 
@@ -258,6 +271,16 @@ class TablePage(QWidget):
                 item.setFont(font)
 
 
+def _en_pantalla(ventana: QWidget, medida: Tuple[int, int]) -> Tuple[int, int]:
+    """``medida`` al zoom actual, sin pasarse del tamaño de la pantalla."""
+    ancho, alto = escala.px(medida[0]), escala.px(medida[1])
+    pantalla = ventana.screen() or QApplication.primaryScreen()
+    if pantalla is not None:
+        libre = pantalla.availableGeometry()
+        ancho, alto = min(ancho, libre.width()), min(alto, libre.height())
+    return ancho, alto
+
+
 # --------------------------------------------------------------------------- #
 #  Clase padre de las ventanas
 # --------------------------------------------------------------------------- #
@@ -291,8 +314,22 @@ class ResultsWindow(QDialog):
             | Qt.WindowType.WindowCloseButtonHint
         )
         self.setSizeGripEnabled(True)
-        self.resize(*size)
-        self.setMinimumSize(*min_size)
+        escala.seguir(self, lambda: self.setMinimumSize(*_en_pantalla(self, min_size)))
+        self.resize(*_en_pantalla(self, size))
+        escala.avisos.cambiada.connect(self._escalar_columnas)
+
+    def _escalar_columnas(self, razon: float):
+        """Las columnas de ancho fijo crecen con el zoom."""
+        for vista in self.findChildren(QAbstractItemView):
+            if isinstance(vista, QTableWidget):
+                encabezado = vista.horizontalHeader()
+            elif isinstance(vista, QTreeView):
+                encabezado = vista.header()
+            else:
+                continue
+            for i in range(encabezado.count()):
+                if encabezado.sectionResizeMode(i) == QHeaderView.ResizeMode.Interactive:
+                    encabezado.resizeSection(i, round(encabezado.sectionSize(i) * razon))
 
     # ------------------------------------------------------------ construcción
     def set_pages(self, pages: List[Tuple[str, QWidget]], *, header: QWidget = None):
@@ -312,8 +349,13 @@ class ResultsWindow(QDialog):
         workspace = QFrame(self)
         workspace.setObjectName("workspace")
         ws_layout = QVBoxLayout(workspace)
-        ws_layout.setContentsMargins(20, 16 if con_pestanas else 20, 20, 16 if con_pie else 20)
-        ws_layout.setSpacing(12)
+        def medidas():
+            ws_layout.setContentsMargins(
+                escala.px(20), escala.px(16 if con_pestanas else 20),
+                escala.px(20), escala.px(16 if con_pie else 20))
+            ws_layout.setSpacing(escala.px(12))
+
+        escala.seguir(workspace, medidas)
 
         if header is not None:
             ws_layout.addWidget(header)
@@ -329,21 +371,28 @@ class ResultsWindow(QDialog):
         if con_pie:
             outer.addWidget(self._build_footer())
 
-        self.setStyleSheet(
+        escala.estilo(
+            self,
             build_results_stylesheet(self.colors, type(self).__name__)
             + self._banner_qss()
         )
 
         if con_pestanas:
+            # después de la hoja de estilos: el subrayado depende de la letra
+            escala.seguir(self.tabbar, self.tabbar.aplicar_escala)
             self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             QApplication.instance().installEventFilter(self)
 
     def _build_tab_wrap(self, titulos: List[str]) -> QFrame:
         tab_wrap = QFrame(self)
         tab_wrap.setObjectName("tabWrap")
-        tab_wrap.setFixedHeight(48)
         layout = QVBoxLayout(tab_wrap)
-        layout.setContentsMargins(20, 10, 20, 0)
+
+        def medidas():
+            tab_wrap.setFixedHeight(escala.px(48))
+            layout.setContentsMargins(escala.px(20), escala.px(10), escala.px(20), 0)
+
+        escala.seguir(tab_wrap, medidas)
         self.tabbar = TabBar(titulos, tab_wrap)
         self.tabbar.set_on_change(self._go_to_tab)
         layout.addWidget(self.tabbar)
@@ -352,15 +401,19 @@ class ResultsWindow(QDialog):
     def _build_footer(self) -> QFrame:
         footer = QFrame(self)
         footer.setObjectName("footer")
-        footer.setFixedHeight(60)
         layout = QHBoxLayout(footer)
-        layout.setContentsMargins(20, 0, 20, 16)
         layout.addStretch()
         self.btn_footer = QPushButton(self._footer_text)
         self.btn_footer.setObjectName("nextBtn")
         self.btn_footer.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_footer.setFixedHeight(34)
-        self.btn_footer.setMinimumWidth(110)
+
+        def medidas():
+            footer.setFixedHeight(escala.px(60))
+            layout.setContentsMargins(escala.px(20), 0, escala.px(20), escala.px(16))
+            self.btn_footer.setFixedHeight(escala.px(34))
+            self.btn_footer.setMinimumWidth(escala.px(110))
+
+        escala.seguir(footer, medidas)
         self.btn_footer.clicked.connect(self.on_footer_clicked)
         layout.addWidget(self.btn_footer)
         return footer

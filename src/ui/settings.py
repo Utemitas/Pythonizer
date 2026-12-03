@@ -167,19 +167,26 @@ class AppSettings:
             self._qs.remove("last_folder")
 
     # ---------------------------------------------------------------- #
-    # zoom del editor (tamaño de letra en píxeles)
+    # zoom de la interfaz (1.0 = 100 %)
 
-    def get_font_px(self, por_omision: int) -> int:
+    def get_zoom(self) -> float:
         try:
-            return int(self._qs.value("editor_font_px", por_omision))
+            return float(self._qs.value("zoom", 1.0))
         except (TypeError, ValueError):
-            return por_omision
+            return 1.0
 
-    def set_font_px(self, px: int):
-        self._qs.setValue("editor_font_px", px)
+    def set_zoom(self, factor: float):
+        self._qs.setValue("zoom", factor)
 
     # ---------------------------------------------------------------- #
     # sesión: ventana, pestañas abiertas y última tarea
+
+    def get_carpeta_guardado(self) -> str:
+        """Última carpeta donde se guardó una traducción."""
+        return self._qs.value("transpilador/carpeta", "", type=str)
+
+    def set_carpeta_guardado(self, carpeta: str) -> None:
+        self._qs.setValue("transpilador/carpeta", carpeta)
 
     def get_session(self) -> dict:
         try:
