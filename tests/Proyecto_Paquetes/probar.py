@@ -13,8 +13,8 @@ import tempfile
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(AQUI, "..", "..", "src"))
 
-from proyecto.proyecto import Proyecto, escribir
-from proyecto.traductores import TraductorBison, TraductorLR, nombre_bison, nombre_lr
+from aplicacion.fase4_traduccion.proyecto import Proyecto, escribir
+from aplicacion.fase4_traduccion.traductores import TraductorBison, TraductorLR, nombre_bison, nombre_lr
 
 ESPERADO = """\
 * Ana (20)

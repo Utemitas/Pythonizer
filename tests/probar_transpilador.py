@@ -14,8 +14,13 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 EJEMPLOS = os.path.join(AQUI, "transpilador")
 sys.path.insert(0, os.path.join(AQUI, "..", "src"))
 
-from proyecto.proyecto import Proyecto, escribir
-from proyecto.traductores import TraductorBison, TraductorLR, nombre_bison, nombre_lr
+from aplicacion.fase4_traduccion.proyecto import Proyecto, escribir
+from aplicacion.fase4_traduccion.traductores import TraductorBison, TraductorLR, nombre_bison, nombre_lr
+
+# el único texto que cambia a propósito: es el mensaje de la excepción de Python
+MENSAJES = {"/ by zero": "division by zero"}
+
+ENTRADA = "7\nhola mundo\n5\n"          # lo que se teclea en los ejemplos con Scanner
 
 MOTORES = (("LR", TraductorLR, nombre_lr), ("Bison", TraductorBison, nombre_bison))
 
@@ -36,7 +41,8 @@ def entradas():
 
 
 def ejecutar(comando, carpeta):
-    return subprocess.run(comando, cwd=carpeta, capture_output=True, text=True, timeout=60)
+    return subprocess.run(comando, cwd=carpeta, input=ENTRADA,
+                          capture_output=True, text=True, timeout=60)
 
 
 def salida_java(entrada, carpeta):
@@ -49,7 +55,10 @@ def salida_java(entrada, carpeta):
     proceso = ejecutar(["java", "-cp", clases, clase], carpeta)
     if proceso.returncode:
         raise RuntimeError(proceso.stderr)
-    return proceso.stdout
+    salida = proceso.stdout
+    for java, python in MENSAJES.items():
+        salida = salida.replace(java, python)
+    return salida
 
 
 def traducir(entrada, traductor, normalizar):

@@ -115,5 +115,10 @@ public class Aritmetica {
 
         Aritmetica objeto = new Aritmetica();
         objeto.campos();
+        largos(-9007199254740993L, 2);
+    }
+
+    static void largos(long a, long b) {
+        System.out.println(a / b + " " + a % b + " " + (a - 2) / 1);
     }
 }

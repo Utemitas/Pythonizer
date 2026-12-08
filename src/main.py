@@ -2,9 +2,9 @@ import sys
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtCore import QTimer
 
-from ui.splash_screen import SplashScreen
-from ui.main_window import MainWindow
-from ui.settings import vscode_light_palette
+from presentacion.comun.splash_screen import SplashScreen
+from presentacion.main_window import MainWindow
+from presentacion.comun.settings import vscode_light_palette
 
 
 def main():

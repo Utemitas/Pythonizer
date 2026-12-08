@@ -2,10 +2,10 @@ from pathlib import Path
 import sys
 
 RAIZ_PROYECTO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(RAIZ_PROYECTO))
+sys.path.insert(0, str(RAIZ_PROYECTO / "src"))
 
-from src.Analizador_Sintactico.Primeros_Siguientes.primeros import Primeros
-from src.Analizador_Sintactico.gramatica import Gramatica
+from dominio.fase2_sintactico.primeros_siguientes.primeros import Primeros
+from dominio.fase2_sintactico.gramatica.gramatica import Gramatica
 
 
 def main():

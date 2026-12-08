@@ -1,0 +1,512 @@
+Comp' → Comp $
+{Comp'.trad = Comp.trad}
+Comp → PaqOp ListImp ListDecTipo
+{Comp.trad = java_programa(ListDecTipo.trad)}
+ListDecTipo → ε
+{ListDecTipo.trad = ""}
+ListDecTipo → ListDecTipo DecTipo
+{ListDecTipo0.trad = java_clases(ListDecTipo1.trad, DecTipo.trad)}
+DecTipo → Mods class Ident Herencia CuerpoCl
+{DecTipo.trad = java_clase(Ident.trad, CuerpoCl.trad, Herencia.trad)}
+Herencia → ε
+{Herencia.trad = ""}
+Herencia → extends Nombre
+{Herencia.trad = Nombre.trad}
+Herencia → implements ListNom
+{Herencia.trad = ""}
+Herencia → extends Nombre implements ListNom
+{Herencia.trad = Nombre.trad}
+Ident → id
+{Ident.trad = identificador_python(id.lexema)}
+Ident → args
+{Ident.trad = "args"}
+Ident → in
+{Ident.trad = identificador_python(in.lexema)}
+Ident → out
+{Ident.trad = identificador_python(out.lexema)}
+Nombre → Ident
+{Nombre.trad = Ident.trad}
+Nombre → Nombre . Ident
+{Nombre0.trad = java_acceso_nombre(Nombre1.trad, Ident.trad)}
+TipoPrim → byte
+{TipoPrim.trad = tipo_java("byte")}
+TipoPrim → short
+{TipoPrim.trad = tipo_java("short")}
+TipoPrim → int
+{TipoPrim.trad = tipo_java("int")}
+TipoPrim → long
+{TipoPrim.trad = tipo_java("long")}
+TipoPrim → char
+{TipoPrim.trad = tipo_java("char")}
+TipoPrim → float
+{TipoPrim.trad = tipo_java("float")}
+TipoPrim → double
+{TipoPrim.trad = tipo_java("double")}
+TipoPrim → boolean
+{TipoPrim.trad = tipo_java("boolean")}
+TipoBase → TipoPrim
+{TipoBase.trad = TipoPrim.trad}
+TipoBase → Nombre
+{TipoBase.trad = Nombre.trad}
+TipoBase → String
+{TipoBase.trad = "str"}
+TipoBase → Scanner
+{TipoBase.trad = "Scanner"}
+Tipo → TipoBase
+{Tipo.trad = TipoBase.trad}
+Tipo → TipoBase Dims
+{Tipo.trad = juntar(TipoBase.trad, Dims.trad)}
+Tipo → DimNom
+{Tipo.trad = DimNom.trad}
+DimNom → Nombre [ ]
+{DimNom.trad = juntar(Nombre.trad, "[]")}
+DimNom → DimNom [ ]
+{DimNom0.trad = juntar(DimNom1.trad, "[]")}
+Dims → [ ]
+{Dims.trad = "[]"}
+Dims → Dims [ ]
+{Dims0.trad = juntar(Dims1.trad, "[]")}
+Mods → ε
+{Mods.trad = ""}
+Mods → Mods Mod
+{Mods0.trad = juntar(Mods1.trad, Mod.trad)}
+Mod → public
+{Mod.trad = ""}
+Mod → private
+{Mod.trad = ""}
+Mod → protected
+{Mod.trad = ""}
+Mod → static
+{Mod.trad = "static"}
+Mod → final
+{Mod.trad = ""}
+CuerpoCl → { ListMiem }
+{CuerpoCl.trad = ListMiem.trad}
+ListMiem → ε
+{ListMiem.trad = ""}
+ListMiem → ListMiem Miembro
+{ListMiem0.trad = juntar(ListMiem1.trad, "\n", Miembro.trad)}
+Miembro → Mods Tipo Ident ( ListParamOp ) ThrowsOp Bloque
+{Miembro.trad = java_metodo_mod(Mods.trad, Ident.trad, ListParamOp.trad, Bloque.trad)}
+Miembro → Mods void Ident ( ListParamOp ) ThrowsOp Bloque
+{Miembro.trad = java_metodo_mod(Mods.trad, Ident.trad, ListParamOp.trad, Bloque.trad)}
+Miembro → Mods Ident ( ListParamOp ) ThrowsOp Bloque
+{Miembro.trad = java_metodo_mod(Mods.trad, Ident.trad, ListParamOp.trad, Bloque.trad)}
+Miembro → Mods Tipo ListDecl ;
+{Miembro.trad = ListDecl.trad}
+ListParamOp → ε
+{ListParamOp.trad = ""}
+ListParamOp → ListParam
+{ListParamOp.trad = ListParam.trad}
+ListParam → Param
+{ListParam.trad = Param.trad}
+ListParam → ListParam , Param
+{ListParam0.trad = juntar(ListParam1.trad, ", ", Param.trad)}
+Param → Tipo Ident
+{Param.trad = Ident.trad}
+Bloque → { ListSentB }
+{Bloque.trad = ListSentB.trad}
+ListSentB → ε
+{ListSentB.trad = ""}
+ListSentB → ListSentB SentB
+{ListSentB0.trad = juntar(ListSentB1.trad, "\n", SentB.trad)}
+SentB → DeclVarL ;
+{SentB.trad = DeclVarL.trad}
+SentB → Sent
+{SentB.trad = Sent.trad}
+DeclVarL → Tipo ListDecl
+{DeclVarL.tipo = Tipo.trad}
+{DeclVarL.trad = declaracion_scanner(Tipo.trad, ListDecl.trad)}
+DeclVarL → final Tipo ListDecl
+{DeclVarL.tipo = Tipo.trad}
+{DeclVarL.trad = declaracion_scanner(Tipo.trad, ListDecl.trad)}
+ListDecl → Decl
+{ListDecl.trad = Decl.trad}
+ListDecl → ListDecl , Decl
+{ListDecl0.trad = juntar(ListDecl1.trad, "\n", Decl.trad)}
+Decl → Ident
+{Decl.trad = juntar(Ident.trad, " = None")}
+Decl → Ident = Inic
+{Decl.trad = declaracion_java(Ident.trad, Inic.trad)}
+Inic → Exp
+{Inic.trad = Exp.trad}
+Inic → InicArr
+{Inic.trad = InicArr.trad}
+InicArr → { }
+{InicArr.trad = "[]"}
+InicArr → { ListInic }
+{InicArr.trad = juntar("[", ListInic.trad, "]")}
+InicArr → { ListInic , }
+{InicArr.trad = juntar("[", ListInic.trad, "]")}
+ListInic → Inic
+{ListInic.trad = Inic.trad}
+ListInic → ListInic , Inic
+{ListInic0.trad = juntar(ListInic1.trad, ", ", Inic.trad)}
+Sent → SentCer
+{Sent.trad = SentCer.trad}
+Sent → SentAb
+{Sent.trad = SentAb.trad}
+SentCer → SentSim
+{SentCer.trad = SentSim.trad}
+SentCer → if ( Exp ) SentCer else SentCer
+{SentCer0.trad = java_if(Exp.trad, SentCer1.trad, SentCer2.trad)}
+SentCer → while ( Exp ) SentCer
+{SentCer0.trad = java_while(Exp.trad, SentCer1.trad)}
+SentCer → do SentCer while ( Exp ) ;
+{SentCer0.trad = java_do_while(Exp.trad, SentCer1.trad)}
+SentCer → for ( CabFor ) SentCer
+{SentCer0.trad = java_for_cab(CabFor.trad, SentCer1.trad)}
+SentAb → if ( Exp ) Sent
+{SentAb.trad = java_if(Exp.trad, Sent.trad, "")}
+SentAb → if ( Exp ) SentCer else SentAb
+{SentAb0.trad = java_if(Exp.trad, SentCer.trad, SentAb1.trad)}
+SentAb → while ( Exp ) SentAb
+{SentAb0.trad = java_while(Exp.trad, SentAb1.trad)}
+SentAb → do SentAb while ( Exp ) ;
+{SentAb0.trad = java_do_while(Exp.trad, SentAb1.trad)}
+SentAb → for ( CabFor ) SentAb
+{SentAb0.trad = java_for_cab(CabFor.trad, SentAb1.trad)}
+SentSim → ;
+{SentSim.trad = "pass"}
+SentSim → Bloque
+{SentSim.trad = Bloque.trad}
+SentSim → Exp ;
+{SentSim.trad = Exp.trad}
+SentSim → SentSwitch
+{SentSim.trad = SentSwitch.trad}
+SentSim → return ;
+{SentSim.trad = "return"}
+SentSim → return Exp ;
+{SentSim.trad = juntar("return ", Exp.trad)}
+SentSim → break ;
+{SentSim.trad = "break"}
+SentSim → continue ;
+{SentSim.trad = "continue"}
+SentSim → throw Exp ;
+{SentSim.trad = juntar("raise ", Exp.trad)}
+SentSim → SentTry
+{SentSim.trad = SentTry.trad}
+CabFor → ForInit ; ExpOp ; ForUpd
+{CabFor.trad = juntar(ForInit.trad, ";\n", ExpOp.trad, ";\n", ForUpd.trad)}
+CabFor → Tipo Ident : Exp
+{CabFor.trad = java_for_cada(Ident.trad, Exp.trad)}
+ForInit → ε
+{ForInit.trad = ""}
+ForInit → ListExp
+{ForInit.trad = ListExp.trad}
+ForInit → DeclVarL
+{ForInit.trad = java_for_declara(DeclVarL.tipo, DeclVarL.trad)}
+ForUpd → ε
+{ForUpd.trad = ""}
+ForUpd → ListExp
+{ForUpd.trad = ListExp.trad}
+ExpOp → ε
+{ExpOp.trad = ""}
+ExpOp → Exp
+{ExpOp.trad = Exp.trad}
+SentSwitch → switch ( Exp ) { }
+{SentSwitch.trad = java_switch(Exp.trad, "")}
+SentSwitch → switch ( Exp ) { GpsSwitch }
+{SentSwitch.trad = java_switch(Exp.trad, GpsSwitch.trad)}
+GpsSwitch → GpSwitch
+{GpsSwitch.trad = GpSwitch.trad}
+GpsSwitch → GpsSwitch GpSwitch
+{GpsSwitch0.trad = juntar(GpsSwitch1.trad, "\n", GpSwitch.trad)}
+GpSwitch → EtqSwitch ListSentB
+{GpSwitch.trad = juntar(EtqSwitch.trad, "\n", ListSentB.trad)}
+EtqSwitch → case ExpCond :
+{EtqSwitch.trad = juntar("# case ", ExpCond.trad)}
+EtqSwitch → default :
+{EtqSwitch.trad = "# default"}
+SentTry → try Bloque ListCatch
+{SentTry.trad = java_try(Bloque.trad, ListCatch.trad, "")}
+SentTry → try Bloque ListCatch ClFinally
+{SentTry.trad = java_try(Bloque.trad, ListCatch.trad, ClFinally.trad)}
+SentTry → try Bloque ClFinally
+{SentTry.trad = java_try(Bloque.trad, "", ClFinally.trad)}
+SentTry → try ( Recursos ) Bloque
+{SentTry.trad = java_with(Recursos.trad, Bloque.trad)}
+SentTry → try ( Recursos ) Bloque ListCatch
+{SentTry.trad = java_try(java_with(Recursos.trad, Bloque.trad), ListCatch.trad, "")}
+SentTry → try ( Recursos ) Bloque ListCatch ClFinally
+{SentTry.trad = java_try(java_with(Recursos.trad, Bloque.trad), ListCatch.trad, ClFinally.trad)}
+SentTry → try ( Recursos ) Bloque ClFinally
+{SentTry.trad = java_try(java_with(Recursos.trad, Bloque.trad), "", ClFinally.trad)}
+Recursos → ListRec
+{Recursos.trad = ListRec.trad}
+Recursos → ListRec ;
+{Recursos.trad = ListRec.trad}
+ListRec → Rec
+{ListRec.trad = Rec.trad}
+ListRec → ListRec ; Rec
+{ListRec0.trad = juntar(ListRec1.trad, ", ", Rec.trad)}
+Rec → Tipo Ident = Exp
+{Rec.trad = juntar(Exp.trad, " as ", Ident.trad)}
+ListCatch → Catch
+{ListCatch.trad = Catch.trad}
+ListCatch → ListCatch Catch
+{ListCatch0.trad = juntar(ListCatch1.trad, "\n", Catch.trad)}
+Catch → catch ( Tipo Ident ) Bloque
+{Catch.trad = java_catch(Tipo.trad, Ident.trad, Bloque.trad)}
+Catch → catch ( Nombre or_bit ListExc Ident ) Bloque
+{Catch.trad = java_catch(juntar(Nombre.trad, "|", ListExc.trad), Ident.trad, Bloque.trad)}
+ListExc → Nombre
+{ListExc.trad = Nombre.trad}
+ListExc → ListExc or_bit Nombre
+{ListExc0.trad = juntar(ListExc1.trad, "|", Nombre.trad)}
+ClFinally → finally Bloque
+{ClFinally.trad = Bloque.trad}
+ListExp → Exp
+{ListExp.trad = Exp.trad}
+ListExp → ListExp , Exp
+{ListExp0.trad = juntar(ListExp1.trad, ", ", Exp.trad)}
+ArgsOp → ε
+{ArgsOp.trad = ""}
+ArgsOp → ListExp
+{ArgsOp.trad = ListExp.trad}
+Exp → Asig
+{Exp.trad = Asig.trad}
+Exp → ExpCond
+{Exp.trad = ExpCond.trad}
+Asig → Izq OpAsig Exp
+{Asig.trad = operador_java(OpAsig.trad, Izq.trad, Exp.trad)}
+OpAsig → =
+{OpAsig.trad = "="}
+OpAsig → +=
+{OpAsig.trad = "+="}
+OpAsig → -=
+{OpAsig.trad = "-="}
+OpAsig → *=
+{OpAsig.trad = "*="}
+OpAsig → /=
+{OpAsig.trad = "/="}
+OpAsig → %=
+{OpAsig.trad = "%="}
+OpAsig → &=
+{OpAsig.trad = "&="}
+OpAsig → or_asig
+{OpAsig.trad = "or_asig"}
+OpAsig → ^=
+{OpAsig.trad = "^="}
+OpAsig → <<=
+{OpAsig.trad = "<<="}
+OpAsig → >>=
+{OpAsig.trad = ">>="}
+OpAsig → >>>=
+{OpAsig.trad = ">>>="}
+Izq → Nombre
+{Izq.trad = Nombre.trad}
+Izq → AccCampo
+{Izq.trad = AccCampo.trad}
+Izq → AccArr
+{Izq.trad = AccArr.trad}
+ExpCond → ExpOrLog
+{ExpCond.trad = ExpOrLog.trad}
+ExpCond → ExpOrLog ? Exp : ExpCond
+{ExpCond0.trad = java_ternario(ExpOrLog.trad, Exp.trad, ExpCond1.trad)}
+ExpOrLog → ExpAndLog
+{ExpOrLog.trad = ExpAndLog.trad}
+ExpOrLog → ExpOrLog or_log ExpAndLog
+{ExpOrLog0.trad = operador_java("or_log", ExpOrLog1.trad, ExpAndLog.trad)}
+ExpAndLog → ExpOrBit
+{ExpAndLog.trad = ExpOrBit.trad}
+ExpAndLog → ExpAndLog && ExpOrBit
+{ExpAndLog0.trad = operador_java("&&", ExpAndLog1.trad, ExpOrBit.trad)}
+ExpOrBit → ExpXor
+{ExpOrBit.trad = ExpXor.trad}
+ExpOrBit → ExpOrBit or_bit ExpXor
+{ExpOrBit0.trad = operador_java("or_bit", ExpOrBit1.trad, ExpXor.trad)}
+ExpXor → ExpAndBit
+{ExpXor.trad = ExpAndBit.trad}
+ExpXor → ExpXor ^ ExpAndBit
+{ExpXor0.trad = operador_java("^", ExpXor1.trad, ExpAndBit.trad)}
+ExpAndBit → ExpIgual
+{ExpAndBit.trad = ExpIgual.trad}
+ExpAndBit → ExpAndBit & ExpIgual
+{ExpAndBit0.trad = operador_java("&", ExpAndBit1.trad, ExpIgual.trad)}
+ExpIgual → ExpRel
+{ExpIgual.trad = ExpRel.trad}
+ExpIgual → ExpIgual == ExpRel
+{ExpIgual0.trad = operador_java("==", ExpIgual1.trad, ExpRel.trad)}
+ExpIgual → ExpIgual != ExpRel
+{ExpIgual0.trad = operador_java("!=", ExpIgual1.trad, ExpRel.trad)}
+ExpRel → ExpDesp
+{ExpRel.trad = ExpDesp.trad}
+ExpRel → ExpRel < ExpDesp
+{ExpRel0.trad = operador_java("<", ExpRel1.trad, ExpDesp.trad)}
+ExpRel → ExpRel > ExpDesp
+{ExpRel0.trad = operador_java(">", ExpRel1.trad, ExpDesp.trad)}
+ExpRel → ExpRel <= ExpDesp
+{ExpRel0.trad = operador_java("<=", ExpRel1.trad, ExpDesp.trad)}
+ExpRel → ExpRel >= ExpDesp
+{ExpRel0.trad = operador_java(">=", ExpRel1.trad, ExpDesp.trad)}
+ExpDesp → ExpAdit
+{ExpDesp.trad = ExpAdit.trad}
+ExpDesp → ExpDesp << ExpAdit
+{ExpDesp0.trad = operador_java("<<", ExpDesp1.trad, ExpAdit.trad)}
+ExpDesp → ExpDesp >> ExpAdit
+{ExpDesp0.trad = operador_java(">>", ExpDesp1.trad, ExpAdit.trad)}
+ExpDesp → ExpDesp >>> ExpAdit
+{ExpDesp0.trad = operador_java(">>>", ExpDesp1.trad, ExpAdit.trad)}
+ExpAdit → ExpMult
+{ExpAdit.trad = ExpMult.trad}
+ExpAdit → ExpAdit + ExpMult
+{ExpAdit0.trad = operador_java("+", ExpAdit1.trad, ExpMult.trad)}
+ExpAdit → ExpAdit - ExpMult
+{ExpAdit0.trad = operador_java("-", ExpAdit1.trad, ExpMult.trad)}
+ExpMult → ExpUn
+{ExpMult.trad = ExpUn.trad}
+ExpMult → ExpMult * ExpUn
+{ExpMult0.trad = operador_java("*", ExpMult1.trad, ExpUn.trad)}
+ExpMult → ExpMult / ExpUn
+{ExpMult0.trad = operador_java("/", ExpMult1.trad, ExpUn.trad)}
+ExpMult → ExpMult % ExpUn
+{ExpMult0.trad = operador_java("%", ExpMult1.trad, ExpUn.trad)}
+ExpUn → ++ ExpUn
+{ExpUn0.trad = java_postfijo(ExpUn1.trad, "++")}
+ExpUn → -- ExpUn
+{ExpUn0.trad = java_postfijo(ExpUn1.trad, "--")}
+ExpUn → + ExpUn
+{ExpUn0.trad = juntar("+", ExpUn1.trad)}
+ExpUn → - ExpUn
+{ExpUn0.trad = juntar("-", ExpUn1.trad)}
+ExpUn → ~ ExpUn
+{ExpUn0.trad = java_unario("~", ExpUn1.trad)}
+ExpUn → ! ExpUn
+{ExpUn0.trad = java_unario("!", ExpUn1.trad)}
+ExpUn → Conv
+{ExpUn.trad = Conv.trad}
+ExpUn → ExpPost
+{ExpUn.trad = ExpPost.trad}
+Conv → ( TipoPrim ) ExpUn
+{Conv.trad = ExpUn.trad}
+Conv → ( TipoPrim Dims ) ExpUn
+{Conv.trad = ExpUn.trad}
+Conv → ( String ) ExpUn
+{Conv.trad = ExpUn.trad}
+Conv → ( String Dims ) ExpUn
+{Conv.trad = ExpUn.trad}
+ExpPost → Prim
+{ExpPost.trad = Prim.trad}
+ExpPost → Nombre
+{ExpPost.trad = Nombre.trad}
+ExpPost → ExpPost ++
+{ExpPost0.trad = java_postfijo(ExpPost1.trad, "++")}
+ExpPost → ExpPost --
+{ExpPost0.trad = java_postfijo(ExpPost1.trad, "--")}
+Prim → Lit
+{Prim.trad = Lit.trad}
+Prim → this
+{Prim.trad = "self"}
+Prim → ( Exp )
+{Prim.trad = java_parentesis(Exp.trad)}
+Prim → LlamMet
+{Prim.trad = LlamMet.trad}
+Prim → AccCampo
+{Prim.trad = AccCampo.trad}
+Prim → AccArr
+{Prim.trad = AccArr.trad}
+Prim → NuevoObj
+{Prim.trad = NuevoObj.trad}
+Prim → NuevoArr
+{Prim.trad = NuevoArr.trad}
+Prim → EntStd
+{Prim.trad = EntStd.trad}
+Lit → nint
+{Lit.trad = literal_java(nint.lexema)}
+Lit → nlong
+{Lit.trad = literal_java(nlong.lexema)}
+Lit → nfloat
+{Lit.trad = literal_java(nfloat.lexema)}
+Lit → ndouble
+{Lit.trad = literal_java(ndouble.lexema)}
+Lit → caracter
+{Lit.trad = literal_java(caracter.lexema)}
+Lit → cadena
+{Lit.trad = literal_java(cadena.lexema)}
+Lit → true
+{Lit.trad = literal_java(true.lexema)}
+Lit → false
+{Lit.trad = literal_java(false.lexema)}
+Lit → null
+{Lit.trad = literal_java(null.lexema)}
+AccCampo → Prim . Ident
+{AccCampo.trad = java_campo(Prim.trad, Ident.trad)}
+AccArr → Nombre [ Exp ]
+{AccArr.trad = juntar(Nombre.trad, "[", Exp.trad, "]")}
+AccArr → AccCampo [ Exp ]
+{AccArr.trad = juntar(AccCampo.trad, "[", Exp.trad, "]")}
+AccArr → AccArr [ Exp ]
+{AccArr0.trad = juntar(AccArr1.trad, "[", Exp.trad, "]")}
+LlamMet → Nombre ( ArgsOp )
+{LlamMet.trad = java_llamada_nombre(Nombre.trad, ArgsOp.trad)}
+LlamMet → Nombre . MetScan ( ArgsOp )
+{LlamMet.trad = java_llamada(Nombre.trad, MetScan.trad, ArgsOp.trad)}
+LlamMet → Prim . Ident ( ArgsOp )
+{LlamMet.trad = java_llamada(Prim.trad, Ident.trad, ArgsOp.trad)}
+LlamMet → Prim . MetScan ( ArgsOp )
+{LlamMet.trad = java_llamada(Prim.trad, MetScan.trad, ArgsOp.trad)}
+LlamMet → String . Ident ( ArgsOp )
+{LlamMet.trad = juntar("str.", Ident.trad, "(", ArgsOp.trad, ")")}
+LlamMet → Nombre . MetSal ( ArgsOp )
+{LlamMet.trad = java_llamada(Nombre.trad, MetSal.trad, ArgsOp.trad)}
+LlamMet → Prim . MetSal ( ArgsOp )
+{LlamMet.trad = java_llamada(Prim.trad, MetSal.trad, ArgsOp.trad)}
+LlamMet → super ( ArgsOp )
+{LlamMet.trad = juntar("super().__init__(", ArgsOp.trad, ")")}
+LlamMet → super . Ident ( ArgsOp )
+{LlamMet.trad = juntar("super().", Ident.trad, "(", ArgsOp.trad, ")")}
+LlamMet → LlamSal
+{LlamMet.trad = LlamSal.trad}
+LlamSal → System . FlujoSal . MetSal ( ArgsOp )
+{LlamSal.trad = java_print(ArgsOp.trad, "")}
+FlujoSal → out
+{FlujoSal.trad = "out"}
+FlujoSal → id
+{FlujoSal.trad = id.lexema}
+MetSal → print
+{MetSal.trad = "print"}
+MetSal → println
+{MetSal.trad = "println"}
+MetSal → printf
+{MetSal.trad = "printf"}
+MetScan → next
+{MetScan.trad = "next"}
+MetScan → nextLine
+{MetScan.trad = "nextLine"}
+MetScan → nextInt
+{MetScan.trad = "nextInt"}
+MetScan → nextLong
+{MetScan.trad = "nextLong"}
+MetScan → nextShort
+{MetScan.trad = "nextShort"}
+MetScan → nextByte
+{MetScan.trad = "nextByte"}
+MetScan → nextFloat
+{MetScan.trad = "nextFloat"}
+MetScan → nextDouble
+{MetScan.trad = "nextDouble"}
+MetScan → nextBoolean
+{MetScan.trad = "nextBoolean"}
+MetScan → nextBigInteger
+{MetScan.trad = "nextBigInteger"}
+MetScan → nextBigDecimal
+{MetScan.trad = "nextBigDecimal"}
+EntStd → System . in
+{EntStd.trad = "sys.stdin"}
+NuevoObj → new Nombre ( ArgsOp )
+{NuevoObj.trad = java_nuevo_objeto(Nombre.trad, ArgsOp.trad)}
+NuevoObj → new Scanner ( ArgsOp )
+{NuevoObj.trad = juntar("Scanner(", ArgsOp.trad, ")")}
+NuevoObj → new String ( ArgsOp )
+{NuevoObj.trad = juntar("str(", ArgsOp.trad, ")")}
+NuevoArr → new TipoBase ListDimExp
+{NuevoArr.trad = java_nuevo_arreglo(TipoBase.trad, ListDimExp.trad)}
+NuevoArr → new TipoBase ListDimExp Dims
+{NuevoArr.trad = java_nuevo_arreglo(TipoBase.trad, ListDimExp.trad)}
+NuevoArr → new TipoBase Dims InicArr
+{NuevoArr.trad = InicArr.trad}
+ListDimExp → [ Exp ]
+{ListDimExp.trad = Exp.trad}
+ListDimExp → ListDimExp [ Exp ]
+{ListDimExp0.trad = juntar(ListDimExp1.trad, "\n", Exp.trad)}
