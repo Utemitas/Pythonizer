@@ -10,6 +10,9 @@
 #define ASIGNAR_VALOR_TOKEN(valor) ((void)0)
 #endif
 
+/* Algunas versiones antiguas de Bison no la declaran en el .tab.h */
+extern YYLTYPE yylloc;
+
 typedef struct elemento {
     char nombre[256];
     int primeraLinea;
@@ -34,6 +37,7 @@ static int cantidadTipos = 0;
 static int esperaNombreClase = 0;
 
 static int esTipoSemantico(const char *nombre) {
+    int i;
     static const char *tiposJava[] = {
         "String", "Scanner", "Object", "Exception", "RuntimeException",
         "ArithmeticException", "NullPointerException", "NumberFormatException",
@@ -47,9 +51,9 @@ static int esTipoSemantico(const char *nombre) {
         "PrintWriter", "FileInputStream", "FileOutputStream",
         "ObjectInputStream", "ObjectOutputStream", "LectorArchivo", NULL
     };
-    for (int i = 0; tiposJava[i] != NULL; ++i)
+    for (i = 0; tiposJava[i] != NULL; ++i)
         if (strcmp(nombre, tiposJava[i]) == 0) return 1;
-    for (int i = 0; i < cantidadTipos; ++i)
+    for (i = 0; i < cantidadTipos; ++i)
         if (strcmp(nombre, nombresTipos[i]) == 0) return 1;
     return 0;
 }
@@ -65,9 +69,9 @@ static void registrarTipoSemantico(const char *nombre) {
 /* Clases declaradas en otros archivos del proyecto: una por línea en tipos.txt
    (lo escribe la aplicación en la carpeta temporal del análisis). */
 static void cargarTiposExternos(void) {
+    char nombre[256];
     FILE *archivo = fopen("tipos.txt", "r");
     if (archivo == NULL) return;
-    char nombre[256];
     while (fscanf(archivo, "%255s", nombre) == 1) registrarTipoSemantico(nombre);
     fclose(archivo);
 }
@@ -119,8 +123,8 @@ EXPONENTE_HEX                   (p|P)(\+|-)?{HEX_DIGITO}+
 PARTE_CON_PUNTO                 (({DIGITO}+\.{DIGITO}*)|(\.{DIGITO}+))
 HEX_FLOAT                       (0(X|x))(({HEX_DIGITO}\.{HEX_DIGITO}?)|{HEX_DIGITO}+){EXPONENTE_HEX}(F|f)
 HEX_DOUBLE                      (0(X|x))(({HEX_DIGITO}\.{HEX_DIGITO}?)|{HEX_DIGITO}+){EXPONENTE_HEX}(D|d)?
-NDOUBLE                         ({PARTE_CON_PUNTO}{EXPONENTE}?(D|d)?)|({DIGITO}+{EXPONENTE}(d|D)?)|({HEX_DOUBLE})
-NFLOAT                          ({PARTE_CON_PUNTO}{EXPONENTE}?(F|f))|({DIGITO}+{EXPONENTE}(f|F)?)|({HEX_FLOAT})
+NDOUBLE                         ({PARTE_CON_PUNTO}{EXPONENTE}?(D|d)?)|({DIGITO}+{EXPONENTE}(d|D)?)|({HEX_DOUBLE})|({DIGITO}+(d|D))
+NFLOAT                          ({PARTE_CON_PUNTO}{EXPONENTE}?(F|f))|({DIGITO}+{EXPONENTE}(f|F)?)|({HEX_FLOAT})|({DIGITO}+(f|F))
 
 CADENA                          \"([^\"\\\n]|\\.)*\"
 CARACTER                        \'([^\'\\\n]|{CARACTER_UTF8}|\\u+{HEX_DIGITO}{4}|\\[0-7]{1,3}|\\.)\'

@@ -109,7 +109,7 @@ def compilar_fuentes(
 
     pasos = (
         ["bison", "-d", "-o", nombre_parser, parser],
-        ["flex", "-o", "lex.yy.c", lexer],
+        ["flex", "-olex.yy.c", lexer],
         [
             "gcc",
             *(["-DANALIZADOR_SEMANTICO"] if modo == "semantico_bison" else []),

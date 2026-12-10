@@ -36,7 +36,7 @@ static int esInicioDeSentencia(int token);
 %}
 
 %locations
-%define parse.error detailed
+%error-verbose
 %start Compilacion
 
 /* ---------------------------- Tokens ---------------------------------- */
@@ -103,12 +103,12 @@ Compilacion
     ;
 
 PaqueteOpc
-    : %empty
+    : /* vacio */
     | PR_PACKAGE Nombre ';'                      { NOTA(@1, "Declaracion de package"); }
     ;
 
 Importaciones
-    : %empty
+    : /* vacio */
     | Importaciones Importacion
     ;
 
@@ -118,17 +118,17 @@ Importacion
     ;
 
 EstaticoOpc
-    : %empty
+    : /* vacio */
     | PR_STATIC
     ;
 
 PuntoEstrellaOpc
-    : %empty
+    : /* vacio */
     | '.' '*'
     ;
 
 DeclaracionesTipo
-    : %empty
+    : /* vacio */
     | DeclaracionesTipo DeclaracionTipoRaiz
     ;
 
@@ -147,7 +147,7 @@ Ident
     ;
 
 IdentOpc
-    : %empty
+    : /* vacio */
     | Ident
     ;
 
@@ -193,7 +193,7 @@ Dimensiones
     ;
 
 DimensionesOpc
-    : %empty
+    : /* vacio */
     | Dimensiones
     ;
 
@@ -203,7 +203,7 @@ ArgsTipo
     ;
 
 ArgsTipoOpc
-    : %empty
+    : /* vacio */
     | ArgsTipo
     ;
 
@@ -229,7 +229,7 @@ ParamsTipo
     ;
 
 ParamsTipoOpc
-    : %empty
+    : /* vacio */
     | ParamsTipo
     ;
 
@@ -250,7 +250,7 @@ ListaLimites
 
 
 Modificadores
-    : %empty
+    : /* vacio */
     | Modificadores Modificador
     ;
 
@@ -278,22 +278,22 @@ DefinicionTipo
     ;
 
 ExtiendeOpc
-    : %empty
+    : /* vacio */
     | PR_EXTENDS Tipo
     ;
 
 ExtiendeInterfazOpc
-    : %empty
+    : /* vacio */
     | PR_EXTENDS ListaTipos
     ;
 
 ImplementaOpc
-    : %empty
+    : /* vacio */
     | PR_IMPLEMENTS ListaTipos
     ;
 
 PermiteOpc
-    : %empty
+    : /* vacio */
     | PR_PERMITS ListaTipos
     ;
 
@@ -302,12 +302,12 @@ CuerpoClase
     ;
 
 CuerpoClaseOpc
-    : %empty
+    : /* vacio */
     | CuerpoClase
     ;
 
 ListaMiembros
-    : %empty
+    : /* vacio */
     | ListaMiembros MiembroClase
     ;
 
@@ -332,12 +332,12 @@ CuerpoMetodo
     ;
 
 ThrowsOpc
-    : %empty
+    : /* vacio */
     | PR_THROWS ListaNombres
     ;
 
 ListaParametrosOpc
-    : %empty
+    : /* vacio */
     | ListaParametros
     ;
 
@@ -352,7 +352,7 @@ Parametro
     ;
 
 ModsVar
-    : %empty
+    : /* vacio */
     | ModsVar PR_FINAL
     ;
 
@@ -361,7 +361,7 @@ CuerpoEnum
     ;
 
 ConstantesEnum
-    : %empty
+    : /* vacio */
     | ListaConstantesEnum
     | ListaConstantesEnum ','
     ;
@@ -376,12 +376,12 @@ ConstanteEnum
     ;
 
 ArgsEnumOpc
-    : %empty
+    : /* vacio */
     | '(' ArgumentosOpc ')'
     ;
 
 MiembrosEnumOpc
-    : %empty
+    : /* vacio */
     | ';' ListaMiembros
     ;
 
@@ -401,7 +401,7 @@ Declarador
     ;
 
 InicializadorOpc
-    : %empty
+    : /* vacio */
     | '=' Inicializador
     ;
 
@@ -427,7 +427,7 @@ Bloque
     ;
 
 ListaSentenciasBloque
-    : %empty
+    : /* vacio */
     | ListaSentenciasBloque SentenciaBloque
     ;
 
@@ -479,7 +479,7 @@ SentIf
     ;
 
 ElseOpc
-    : %empty %prec SIN_ELSE
+    : /* vacio */ %prec SIN_ELSE
     | PR_ELSE                                    { NOTA(@1, "Clausula else"); }
       Sentencia
     ;
@@ -505,13 +505,13 @@ CabeceraFor
     ;
 
 InicioFor
-    : %empty
+    : /* vacio */
     | ListaExpSentencia
     | DeclaracionVarLocal
     ;
 
 ListaActualizacionOpc
-    : %empty
+    : /* vacio */
     | ListaExpSentencia
     ;
 
@@ -612,12 +612,12 @@ Recurso
     ;
 
 PuntoComaOpc
-    : %empty
+    : /* vacio */
     | ';'
     ;
 
 ListaCatchOpc
-    : %empty
+    : /* vacio */
     | ListaCatch
     ;
 
@@ -637,7 +637,7 @@ ListaNombresCatch
     ;
 
 FinallyOpc
-    : %empty
+    : /* vacio */
     | ClausulaFinally
     ;
 
@@ -648,7 +648,7 @@ ClausulaFinally
 
 
 ExpresionOpc
-    : %empty
+    : /* vacio */
     | Expresion
     ;
 
@@ -831,7 +831,7 @@ ListaDimExpr
     ;
 
 ArgumentosOpc
-    : %empty
+    : /* vacio */
     | ListaExpresiones
     ;
 
@@ -905,7 +905,7 @@ static const char *produccionDe(const char *construccion) {
     if (strcmp(construccion, "Sentencia try") == 0)
         return "SentTry -> PR_TRY CuerpoTry";
     if (strcmp(construccion, "Clausula catch") == 0)
-        return "Catch -> PR_CATCH '(' ModsVar Tipo ListaNombresCatch Ident ')' Bloque";
+        return "Catch -> PR_CATCH '(' ModsVar ListaNombresCatch Ident ')' Bloque";
     if (strcmp(construccion, "Clausula finally") == 0)
         return "ClausulaFinally -> PR_FINALLY Bloque";
     return "-";

@@ -90,6 +90,8 @@ static ValorExpr incremento(ValorExpr objetivo, const char *signo, int prefijo);
 %}
 
 %code requires {
+#ifndef VALOREXPR_DEFINIDO
+#define VALOREXPR_DEFINIDO
 typedef struct ValorExpr {
     char *codigo;
     char *tipo;
@@ -97,10 +99,11 @@ typedef struct ValorExpr {
     char *sentencia;     /* forma de sentencia de ++/-- (NULL si no aplica) */
     int esAsignacion;    /* asignación simple: dentro de ( ) necesita := */
 } ValorExpr;
+#endif
 }
 
 %locations
-%define parse.error detailed
+%error-verbose
 %union {
     char *str;
     ValorExpr expr;
@@ -165,12 +168,12 @@ typedef struct ValorExpr {
 %left DESP_IZQ DESP_DER DESP_DER_SIN
 %left '+' '-'
 %left '*' '/' '%'
-%precedence ARRAY_DIMENSION_BASE
-%precedence EXPRESION_BASE
-%precedence '.' '[' '(' INCREMENTO DECREMENTO
-%precedence '!' '~' UMINUS UPLUS
-%precedence SIN_ELSE
-%precedence PR_ELSE
+%nonassoc ARRAY_DIMENSION_BASE
+%nonassoc EXPRESION_BASE
+%nonassoc '.' '[' '(' INCREMENTO DECREMENTO
+%nonassoc '!' '~' UMINUS UPLUS
+%nonassoc SIN_ELSE
+%nonassoc PR_ELSE
 
 %start Programa
 
@@ -181,12 +184,12 @@ Programa
     ;
 
 PaqueteOpc
-    : %empty
+    : /* vacio */
     | PR_PACKAGE NombreImp ';'
     ;
 
 Importaciones
-    : %empty
+    : /* vacio */
     | Importaciones PR_IMPORT NombreImp ';'
     | Importaciones PR_IMPORT NombreImp '.' '*' ';'
     | Importaciones PR_IMPORT PR_STATIC NombreImp ';'
@@ -211,7 +214,7 @@ Clase
     ;
 
 Herencia
-    : %empty                          { $$ = strdup(""); }
+    : /* vacio */                          { $$ = strdup(""); }
     | PR_EXTENDS NombreTipo           { $$ = $2; }
     | PR_IMPLEMENTS ListaNombres      { $$ = strdup(""); }
     | PR_EXTENDS NombreTipo PR_IMPLEMENTS ListaNombres { $$ = $2; }
@@ -223,12 +226,12 @@ ListaNombres
     ;
 
 ThrowsOpc
-    : %empty
+    : /* vacio */
     | PR_THROWS ListaNombres
     ;
 
 Modificadores
-    : %empty                 { $$ = strdup(""); }
+    : /* vacio */                 { $$ = strdup(""); }
     | Modificadores PR_PUBLIC   { $$ = unir($1, "public "); }
     | Modificadores PR_PRIVATE  { $$ = unir($1, "private "); }
     | Modificadores PR_PROTECTED { $$ = unir($1, "protected "); }
@@ -237,7 +240,7 @@ Modificadores
     ;
 
 Miembros
-    : %empty                 { $$ = strdup(""); }
+    : /* vacio */                 { $$ = strdup(""); }
     | Miembros Miembro       { $$ = unir($1, $2); }
     ;
 
@@ -312,7 +315,7 @@ Dimensiones
     ;
 
 Parametros
-    : %empty                 { $$ = strdup(""); }
+    : /* vacio */                 { $$ = strdup(""); }
     | Parametro              { $$ = $1; }
     | Parametros ',' Parametro { $$ = formatear("%s, %s", $1, $3); }
     ;
@@ -366,11 +369,11 @@ Bloque
     ;
 
 AbrirAmbito
-    : %empty                  { abrir_ambito(); }
+    : /* vacio */                  { abrir_ambito(); }
     ;
 
 Sentencias
-    : %empty                  { $$ = strdup(""); }
+    : /* vacio */                  { $$ = strdup(""); }
     | Sentencias Sentencia    { $$ = unir3($1, "\n", $2); }
     ;
 
@@ -507,17 +510,17 @@ TipoDeclaracion
     ;
 
 CondicionOpc
-    : %empty                  { $$ = strdup("True"); }
+    : /* vacio */                  { $$ = strdup("True"); }
     | Expresion               { $$ = $1.codigo; }
     ;
 
 ActualizacionFor
-    : %empty                  { $$ = strdup(""); }
+    : /* vacio */                  { $$ = strdup(""); }
     | Expresion               { $$ = $1.sentencia ? $1.sentencia : $1.codigo; }
     ;
 
 CasosSwitch
-    : %empty                  { $$ = strdup(""); }
+    : /* vacio */                  { $$ = strdup(""); }
     | CasosSwitch CasoSwitch  { $$ = unir($1, $2); }
     ;
 
@@ -660,7 +663,7 @@ Postfijo
     ;
 
 ArgumentosOpc
-    : %empty                  { $$ = strdup(""); }
+    : /* vacio */                  { $$ = strdup(""); }
     | Argumentos              { $$ = $1; }
     ;
 
@@ -690,7 +693,8 @@ static char *unir(const char *a, const char *b) {
 
 static char *identificador_python(const char *nombre) {
     char *salida = strdup(nombre ? nombre : "");
-    for (char *caracter = salida; *caracter; ++caracter)
+    char *caracter;
+    for (caracter = salida; *caracter; ++caracter)
         if (*caracter == '$') *caracter = '_';
     return salida;
 }
@@ -700,10 +704,11 @@ static char *unir3(const char *a, const char *b, const char *c) {
 }
 
 static char *indentar(const char *texto) {
+    const char *caracter;
     if (texto == NULL || *texto == '\0') return strdup("    pass");
     size_t largo = strlen(texto);
     size_t lineas = 1;
-    for (const char *caracter = texto; *caracter; ++caracter)
+    for (caracter = texto; *caracter; ++caracter)
         if (*caracter == '\n') lineas++;
     if (lineas > (SIZE_MAX - largo - 1) / 4) return strdup("    pass");
     char *salida = (char *)malloc(largo + lineas * 4 + 1);
@@ -754,11 +759,12 @@ static int es_patron(const char *etiqueta) {
 }
 
 static char *crear_caso(char *etiquetas, const char *cuerpo) {
+    char *e;
     if (switchesAbiertos > MAX_SWITCH) return strdup("");
     const char *selector = switches[switchesAbiertos - 1].selector;
     char *patrones = strdup(""), *comparaciones = strdup("");
     int todosPatrones = 1, esOmision = 0;
-    for (char *e = strtok(etiquetas, "\n"); e != NULL; e = strtok(NULL, "\n")) {
+    for (e = strtok(etiquetas, "\n"); e != NULL; e = strtok(NULL, "\n")) {
         if (strcmp(e, "_") == 0) esOmision = 1;
         if (!es_patron(e)) todosPatrones = 0;
         patrones = formatear("%s%s%s", patrones, *patrones ? " | " : "", e);
@@ -835,8 +841,9 @@ static int es_visible(const SimboloSemantico *simbolo) {
 }
 
 static const char *buscar_tipo(const char *nombre) {
+    int i;
     char *nombreNormalizado = identificador_python(nombre);
-    for (int i = cantidadSimbolos - 1; i >= 0; --i) {
+    for (i = cantidadSimbolos - 1; i >= 0; --i) {
         if (!es_visible(&simbolos[i])) continue;
         char *normalizado = identificador_python(simbolos[i].nombre);
         int coincide = strcmp(normalizado, nombreNormalizado) == 0;
@@ -874,7 +881,8 @@ static void error_semantico(const char *mensaje) {
 }
 
 static void registrar_simbolo(const char *nombre, const char *tipo, const char *dato) {
-    for (int i = cantidadSimbolos - 1; i >= 0; --i) {
+    int i;
+    for (i = cantidadSimbolos - 1; i >= 0; --i) {
         if (simbolos[i].visible && strcmp(simbolos[i].nombre, nombre) == 0 &&
             strcmp(simbolos[i].ambito, ambitoActual) == 0) {
             error_semantico(formatear("El identificador '%s' ya fue declarado en este ámbito.", nombre));
@@ -897,7 +905,8 @@ static void registrar_simbolo(const char *nombre, const char *tipo, const char *
 }
 
 static void actualizar_valor(const char *nombre, const char *dato) {
-    for (int i = cantidadSimbolos - 1; i >= 0; --i) {
+    int i;
+    for (i = cantidadSimbolos - 1; i >= 0; --i) {
         if (!es_visible(&simbolos[i])) continue;
         char *normalizado = identificador_python(simbolos[i].nombre);
         int coincide = strcmp(normalizado, nombre) == 0;
@@ -945,8 +954,9 @@ static ValorExpr operacion(const char *op, ValorExpr izquierda, ValorExpr derech
 }
 
 static int es_nombre_simple(const char *codigo) {
+    const unsigned char *c;
     if (codigo == NULL || *codigo == '\0') return 0;
-    for (const unsigned char *c = (const unsigned char *)codigo; *c; ++c)
+    for (c = (const unsigned char *)codigo; *c; ++c)
         if (!isalnum(*c) && *c != '_' && *c < 0x80) return 0;
     return 1;
 }
@@ -1097,7 +1107,8 @@ static void abrir_ambito(void) {
 }
 
 static void cerrar_ambito(void) {
-    for (int i = 0; i < cantidadSimbolos; ++i)
+    int i;
+    for (i = 0; i < cantidadSimbolos; ++i)
         if (simbolos[i].nivel >= nivelBloque) simbolos[i].visible = 0;
     nivelBloque--;
 }
@@ -1116,6 +1127,7 @@ static void comenzar_clase(const char *nombre) {
 }
 
 static const char *excepcion_python(const char *tipo) {
+    int i;
     static const char *equivalencias[][2] = {
         {"RuntimeException", "RuntimeError"}, {"ArithmeticException", "ArithmeticError"},
         {"NullPointerException", "AttributeError"},
@@ -1129,7 +1141,7 @@ static const char *excepcion_python(const char *tipo) {
         {"UnsupportedOperationException", "NotImplementedError"},
         {"IOException", "OSError"}, {NULL, NULL}
     };
-    for (int i = 0; equivalencias[i][0] != NULL; ++i)
+    for (i = 0; equivalencias[i][0] != NULL; ++i)
         if (strcmp(tipo, equivalencias[i][0]) == 0) return equivalencias[i][1];
     return identificador_python(tipo);
 }
@@ -1150,10 +1162,11 @@ static char *crear_programa(const char *clases) {
 }
 
 static void guardar_tabla(void) {
+    int i;
     FILE *tabla = fopen("tabla_semantica.txt", "w");
     if (tabla == NULL) return;
     fprintf(tabla, "Identificador\tTipo de dato\tValor\n");
-    for (int i = 0; i < cantidadSimbolos; ++i)
+    for (i = 0; i < cantidadSimbolos; ++i)
         fprintf(tabla, "%s\t%s\t%s\n", simbolos[i].nombre,
                 simbolos[i].tipo, simbolos[i].valor);
     fclose(tabla);
