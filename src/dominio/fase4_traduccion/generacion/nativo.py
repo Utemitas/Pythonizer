@@ -249,7 +249,7 @@ def _rango(operandos: List[ast.expr]) -> ast.expr:
         argumentos = [inicio, fin, paso]
     else:
         argumentos = [fin] if _constante(inicio) == 0 else [inicio, fin]
-    return ast.Call(ast.Name("range"), argumentos, [])
+    return ast.Call(ast.Name("range", ast.Load()), argumentos, [])
 
 
 def _con_formato(operandos: List[ast.expr]) -> ast.expr:
