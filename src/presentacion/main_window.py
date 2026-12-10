@@ -1,6 +1,7 @@
 import base64
 import os
 import sys
+from typing import Callable
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QSplitter, QTabWidget, QToolButton,
     QFileDialog, QMessageBox, QDialog, QLabel
@@ -517,7 +518,9 @@ class MainWindow(VistaTranspilador, QMainWindow):
         }
         ejecutores[algoritmo.id]()
 
-    def _compilar_entradas(self, algoritmo: Algoritmo, rutas: dict) -> str:
+    def _compilar_entradas(
+        self, algoritmo: Algoritmo, rutas: dict
+    ) -> Callable[[], str]:
         try:
             lexer_codigo = self._leer_archivo(rutas["lexer"])
             parser_codigo = (
@@ -525,12 +528,9 @@ class MainWindow(VistaTranspilador, QMainWindow):
             )
         except OSError as error:
             raise ErrorFlexBison(f"No se pudo leer el archivo seleccionado: {error}") from error
-        return compilar_fuentes(
-            rutas["lexer"],
-            rutas.get("parser"),
-            algoritmo.compilacion,
-            lexer_codigo=lexer_codigo,
-            parser_codigo=parser_codigo,
+        return lambda: compilar_fuentes(
+            rutas["lexer"], rutas.get("parser"), algoritmo.compilacion,
+            lexer_codigo=lexer_codigo, parser_codigo=parser_codigo,
         )
 
     @staticmethod
@@ -1119,6 +1119,13 @@ class MainWindow(VistaTranspilador, QMainWindow):
         return True
 
     def closeEvent(self, event):
+        if self._dialogo_entradas is not None and self._dialogo_entradas.compilando:
+            QMessageBox.information(
+                self, "Compilación en curso",
+                "Espera a que termine la compilación antes de cerrar la aplicación.",
+            )
+            event.ignore()
+            return
         if not self._confirmar_salida():
             event.ignore()
             return

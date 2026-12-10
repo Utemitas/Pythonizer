@@ -13,6 +13,7 @@ se completan los otros dos con los archivos relacionados (G1 / AccionesG1 / P1G1
 import os
 from typing import Callable, Dict, Iterable, Optional
 
+from PyQt6.QtCore import QThread
 from PyQt6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout,
     QLabel, QMessageBox, QPushButton, QSpacerItem, QVBoxLayout,
@@ -39,17 +40,35 @@ def _acepta(entrada: Entrada, ruta: str) -> bool:
     return rol is None or rol[0] == entrada.rol
 
 
+class _CompilacionWorker(QThread):
+    def __init__(self, compilacion: Callable[[], str], parent=None):
+        super().__init__(parent)
+        self._compilacion = compilacion
+        self.ejecutable = ""
+        self.error = ""
+
+    def run(self) -> None:
+        try:
+            self.ejecutable = self._compilacion()
+        except Exception as error:
+            self.error = str(error) or f"{type(error).__name__}: error desconocido"
+
+
 class EntradasDialog(QDialog):
     def __init__(self, parent, fase: Fase, algoritmo: Algoritmo,
                  abiertas: Iterable[str] = (), actual: Optional[str] = None,
                  abrir_archivo: Optional[Callable[[str], None]] = None,
-                 compilar_archivos: Optional[Callable[[Algoritmo, Dict[str, str]], str]] = None):
+                 compilar_archivos: Optional[
+                     Callable[[Algoritmo, Dict[str, str]], Callable[[], str]]
+                 ] = None):
         super().__init__(parent)
         self.algoritmo = algoritmo
         self.carpeta = algoritmo.carpeta_abs
         self._abrir_archivo = abrir_archivo
         self._compilar_archivos = compilar_archivos
         self._ejecutable_compilado = ""
+        self._worker: Optional[_CompilacionWorker] = None
+        self._boton_compilar: Optional[QPushButton] = None
         if not os.path.isdir(self.carpeta):
             self.carpeta = TESTS
         self._abiertas = [r for r in abiertas if r]
@@ -111,6 +130,7 @@ class EntradasDialog(QDialog):
 
         botones = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self._botones = botones
         self._boton_ejecutar = botones.button(QDialogButtonBox.StandardButton.Ok)
         self._boton_ejecutar.setText("Ejecutar")
         self._boton_ejecutar.setDefault(True)
@@ -119,6 +139,7 @@ class EntradasDialog(QDialog):
             compilar.setAutoDefault(False)
             compilar.clicked.connect(self._compilar)
             botones.addButton(compilar, QDialogButtonBox.ButtonRole.ActionRole)
+            self._boton_compilar = compilar
             for clave, combo in self._combos.items():
                 if clave in ("lexer", "parser"):
                     combo.currentIndexChanged.connect(self._invalidar_compilacion)
@@ -238,6 +259,8 @@ class EntradasDialog(QDialog):
         if self._compilar_archivos is None:
             QMessageBox.critical(self, "Error de compilación", "No se configuró el compilador.")
             return
+        if self.compilando:
+            return
         faltan = [
             entrada.etiqueta for entrada in self.algoritmo.entradas
             if entrada.clave in ("lexer", "parser")
@@ -247,9 +270,7 @@ class EntradasDialog(QDialog):
             QMessageBox.warning(self, "Faltan archivos", "Elige: " + ", ".join(faltan))
             return
         try:
-            self._ejecutable_compilado = self._compilar_archivos(
-                self.algoritmo, self.rutas()
-            )
+            compilacion = self._compilar_archivos(self.algoritmo, self.rutas())
         except ErrorFlexBison as error:
             self._ejecutable_compilado = ""
             QMessageBox.critical(self, "Compilación fallida", str(error))
@@ -259,12 +280,54 @@ class EntradasDialog(QDialog):
             QMessageBox.critical(self, "Compilación fallida", str(error))
             return
 
+        self._boton_compilar.setEnabled(False)
+        self._boton_compilar.setText("Compilando…")
+        self._boton_ejecutar.setEnabled(False)
+        self._botones.button(QDialogButtonBox.StandardButton.Cancel).setEnabled(False)
+        for combo in self._combos.values():
+            combo.setEnabled(False)
+        self._worker = _CompilacionWorker(compilacion, self)
+        self._worker.finished.connect(self._compilacion_terminada)
+        self._worker.start()
+
+    @property
+    def compilando(self) -> bool:
+        return self._worker is not None and self._worker.isRunning()
+
+    def _compilacion_terminada(self) -> None:
+        worker = self._worker
+        if worker is None:
+            return
+        self._worker = None
+        worker.deleteLater()
+        self._boton_compilar.setEnabled(True)
+        self._boton_compilar.setText("Compilar")
+        self._boton_ejecutar.setEnabled(True)
+        self._botones.button(QDialogButtonBox.StandardButton.Cancel).setEnabled(True)
+        for combo in self._combos.values():
+            combo.setEnabled(True)
+        if worker.error:
+            self._ejecutable_compilado = ""
+            QMessageBox.critical(self, "Compilación fallida", worker.error)
+            return
+
+        self._ejecutable_compilado = worker.ejecutable
         QMessageBox.information(
             self,
             "Compilación exitosa",
             "La compilación terminó correctamente. Ahora puedes elegir el archivo "
             "Java y presionar Ejecutar.",
         )
+
+    def reject(self) -> None:
+        if not self.compilando:
+            super().reject()
+
+    def closeEvent(self, event) -> None:
+        if self.compilando:
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def _aceptar(self) -> None:
         faltan = [e.etiqueta for e in self.algoritmo.entradas

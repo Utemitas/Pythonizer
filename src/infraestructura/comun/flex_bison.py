@@ -7,6 +7,7 @@ cambian sus fuentes. Cada análisis corre en una carpeta temporal, porque los
 programas en C escriben sus resultados en la carpeta actual.
 """
 
+import ctypes
 import hashlib
 import os
 import shutil
@@ -23,6 +24,64 @@ class ErrorFlexBison(Exception):
     """No se pudo compilar o ejecutar el analizador (no es un error del .java)."""
 
 
+def _ruta_corta_windows(ruta: str) -> str:
+    """Evita que las versiones antiguas de Bison/GnuWin32 partan su ruta al
+    invocar m4 cuando el directorio de instalación contiene espacios."""
+    from ctypes import wintypes
+
+    get_short_path = ctypes.windll.kernel32.GetShortPathNameW
+    get_short_path.argtypes = (
+        wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD,
+    )
+    get_short_path.restype = wintypes.DWORD
+    buffer = ctypes.create_unicode_buffer(32768)
+    longitud = get_short_path(os.path.abspath(ruta), buffer, len(buffer))
+    if not longitud or longitud >= len(buffer):
+        raise ErrorFlexBison(
+            f"No se pudo resolver la ruta corta de los archivos de Bison: {ruta}"
+        )
+    ruta_corta = buffer.value
+    if any(caracter.isspace() for caracter in ruta_corta):
+        raise ErrorFlexBison(
+            "La instalación de Bison está en una ruta con espacios y Windows no "
+            f"proporcionó una ruta corta compatible: {ruta}"
+        )
+    return ruta_corta
+
+
+def _entorno_bison():
+    """Prepara el entorno para el Bison instalado, sin sustituir el ejecutable."""
+    if os.name != "nt":
+        return None
+
+    entorno = os.environ.copy()
+    directorio = entorno.get("BISON_PKGDATADIR")
+    if not directorio:
+        bison = shutil.which("bison")
+        if not bison:
+            return None
+        try:
+            proceso = subprocess.run(
+                [bison, "--print-datadir"], capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=_LIMITE_SEGUNDOS,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ErrorFlexBison(
+                f"No se pudo consultar la ubicación de los archivos de Bison: {error}"
+            ) from error
+        if proceso.returncode != 0 or not proceso.stdout.strip():
+            raise ErrorFlexBison(
+                "Bison no pudo indicar dónde están sus archivos de soporte:\n"
+                f"{proceso.stderr or proceso.stdout}"
+            )
+        directorio = proceso.stdout.strip()
+
+    if any(caracter.isspace() for caracter in directorio):
+        entorno["BISON_PKGDATADIR"] = _ruta_corta_windows(directorio)
+        return entorno
+    return None
+
+
 @dataclass
 class ResultadoFlexBison:
     tokens: List[Tuple[str, ...]] = field(default_factory=list)      # línea, columna, lexema, token
@@ -35,11 +94,12 @@ class ResultadoFlexBison:
     resumen: str = ""
 
 
-def ejecutar(comando, cwd) -> subprocess.CompletedProcess:
+def ejecutar(comando, cwd, env=None) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(
             comando, cwd=cwd, capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=_LIMITE_SEGUNDOS,
+            env=env,
         )
     except subprocess.TimeoutExpired as e:
         raise ErrorFlexBison(
@@ -116,8 +176,12 @@ def compilar_fuentes(
             "-o", ejecutable, "lex.yy.c", nombre_parser,
         ],
     )
+    entorno_bison = _entorno_bison()
     for comando in pasos:
-        proceso = ejecutar(comando, carpeta_build)
+        proceso = ejecutar(
+            comando, carpeta_build,
+            env=entorno_bison if comando[0] == "bison" else None,
+        )
         if proceso.returncode != 0:
             raise ErrorFlexBison(
                 f"Falló {comando[0]} al compilar los archivos seleccionados:\n"
